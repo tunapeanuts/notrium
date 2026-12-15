@@ -11,7 +11,7 @@
 ## Explore
 
 - `/` — search titles and bodies
-- `Ctrl+G` — open the [[Rose Windows|rose window]]
+- `Ctrl+G` — open the [[Cloisters|cloister]]
 - `Ctrl+P` — toggle the reading preview
 
 The name notrium belongs to this small local space for thinking.
