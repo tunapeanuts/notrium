@@ -52,7 +52,17 @@ pub fn draw(frame: &mut Frame, area: Rect, clock: f64, broad: bool) {
                 let index = (usize::from(x) * 7 + usize::from(row) * 11) % GLASS.len();
                 if (usize::from(x) + usize::from(row)) % 3 == 0 {
                     let color = GLASS[(index + phase / 6) % GLASS.len()];
-                    cell(frame, x, y, if index.is_multiple_of(2) { "◇" } else { "✧" }, color);
+                    cell(
+                        frame,
+                        x,
+                        y,
+                        if index.is_multiple_of(2) {
+                            "◇"
+                        } else {
+                            "✧"
+                        },
+                        color,
+                    );
                 }
             }
         }

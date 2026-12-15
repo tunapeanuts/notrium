@@ -41,7 +41,10 @@ struct Snapshot {
     lines: Vec<String>,
     row: usize,
     col: usize,
+    bytes: usize,
 }
+
+const MAX_UNDO_BYTES: usize = 16 * 1024 * 1024;
 
 /// `col` is a Unicode scalar value index, never a byte offset.
 pub struct Editor {
@@ -51,11 +54,14 @@ pub struct Editor {
     pub scroll: usize,
     pub mode: Mode,
     pub modified: bool,
+    /// Increments whenever the buffer text changes; render caches use it.
+    pub revision: u64,
     command: String,
     pending: Option<char>,
     visual_anchor: Option<(usize, usize)>,
     search_query: String,
     history: Vec<Snapshot>,
+    history_bytes: usize,
     insert_checkpointed: bool,
 }
 
@@ -68,17 +74,24 @@ impl Editor {
             scroll: 0,
             mode: Mode::Normal,
             modified: false,
+            revision: 0,
             command: String::new(),
             pending: None,
             visual_anchor: None,
             search_query: String::new(),
             history: Vec::new(),
+            history_bytes: 0,
             insert_checkpointed: false,
         }
     }
 
     pub fn body(&self) -> String {
         self.lines.join("\n")
+    }
+
+    fn mark_changed(&mut self) {
+        self.modified = true;
+        self.revision = self.revision.wrapping_add(1);
     }
 
     /// Includes the leading `:` or `/` while the command line is open.
@@ -209,7 +222,7 @@ impl Editor {
                 self.col = opening.len();
                 self.lines.insert(self.row + 1, opening);
                 self.row += 1;
-                self.modified = true;
+                self.mark_changed();
                 self.renumber_after(self.row);
                 self.enter_insert_after_change();
             }
@@ -218,7 +231,7 @@ impl Editor {
                 let opening = self.opening(self.row, false);
                 self.col = opening.len();
                 self.lines.insert(self.row, opening);
-                self.modified = true;
+                self.mark_changed();
                 self.renumber_after(self.row);
                 self.enter_insert_after_change();
             }
@@ -351,13 +364,19 @@ impl Editor {
 
     fn checkpoint(&mut self) {
         if self.history.len() == 128 {
-            self.history.remove(0);
+            self.history_bytes -= self.history.remove(0).bytes;
         }
+        let bytes = self.lines.iter().map(String::len).sum();
         self.history.push(Snapshot {
             lines: self.lines.clone(),
             row: self.row,
             col: self.col,
+            bytes,
         });
+        self.history_bytes += bytes;
+        while self.history_bytes > MAX_UNDO_BYTES && self.history.len() > 1 {
+            self.history_bytes -= self.history.remove(0).bytes;
+        }
     }
 
     fn checkpoint_insert(&mut self) {
@@ -369,12 +388,13 @@ impl Editor {
 
     fn undo(&mut self) {
         if let Some(previous) = self.history.pop() {
+            self.history_bytes -= previous.bytes;
             self.lines = previous.lines;
             self.row = previous.row;
             self.col = previous.col;
             // An undo can restore a snapshot from before the most recent save.
             // Its text then differs from the on-disk note and must be saved.
-            self.modified = true;
+            self.mark_changed();
             self.scroll = self.scroll.min(self.row);
             self.clamp_col();
         }
@@ -385,7 +405,7 @@ impl Editor {
         let byte = byte_index(&self.lines[self.row], self.col);
         self.lines[self.row].insert_str(byte, text);
         self.col += char_len(text);
-        self.modified = true;
+        self.mark_changed();
     }
 
     fn insert_newline(&mut self) {
@@ -395,7 +415,7 @@ impl Editor {
         self.row += 1;
         self.lines.insert(self.row, tail);
         self.col = 0;
-        self.modified = true;
+        self.mark_changed();
     }
 
     /// Enter in Insert mode, as a Markdown editor does it. On a list item
@@ -433,7 +453,7 @@ impl Editor {
         self.row += 1;
         self.col = opening.len();
         self.lines.insert(self.row, opening + &tail);
-        self.modified = true;
+        self.mark_changed();
         if listed {
             self.renumber_after(self.row);
         }
@@ -470,7 +490,7 @@ impl Editor {
             list::unquote(&lead.quote)
         };
         self.col = self.lines[self.row].len();
-        self.modified = true;
+        self.mark_changed();
     }
 
     /// Backspace right after a list marker or a quote mark: takes off the
@@ -500,7 +520,7 @@ impl Editor {
             self.lines[self.row].replace_range(..lead.len, &lead.quote);
             self.col = lead.quote.len();
         }
-        self.modified = true;
+        self.mark_changed();
         true
     }
 
@@ -560,7 +580,7 @@ impl Editor {
         };
         self.checkpoint_insert();
         self.remark(self.row, &lead, &indent, new_mark);
-        self.modified = true;
+        self.mark_changed();
         if deeper {
             if let Some(parent) = before {
                 self.renumber_after(parent);
@@ -691,14 +711,14 @@ impl Editor {
             let start = byte_index(&self.lines[self.row], self.col - 1);
             self.lines[self.row].replace_range(start..end, "");
             self.col -= 1;
-            self.modified = true;
+            self.mark_changed();
         } else if self.row > 0 {
             self.checkpoint_insert();
             let current = self.lines.remove(self.row);
             self.row -= 1;
             self.col = char_len(&self.lines[self.row]);
             self.lines[self.row].push_str(&current);
-            self.modified = true;
+            self.mark_changed();
         }
     }
 
@@ -708,12 +728,12 @@ impl Editor {
             let start = byte_index(&self.lines[self.row], self.col);
             let end = byte_index(&self.lines[self.row], self.col + 1);
             self.lines[self.row].replace_range(start..end, "");
-            self.modified = true;
+            self.mark_changed();
         } else if self.row + 1 < self.lines.len() {
             self.checkpoint_insert();
             let next = self.lines.remove(self.row + 1);
             self.lines[self.row].push_str(&next);
-            self.modified = true;
+            self.mark_changed();
         }
     }
 
@@ -726,7 +746,7 @@ impl Editor {
         let end = byte_index(&self.lines[self.row], self.col + 1);
         self.lines[self.row].replace_range(start..end, "");
         self.clamp_col();
-        self.modified = true;
+        self.mark_changed();
     }
 
     fn delete_line(&mut self) {
@@ -738,7 +758,7 @@ impl Editor {
             self.row = self.row.min(self.lines.len() - 1);
         }
         self.clamp_col();
-        self.modified = true;
+        self.mark_changed();
     }
 
     fn delete_selection(&mut self) {
@@ -760,7 +780,7 @@ impl Editor {
             self.row = start_row;
             self.col = start_col;
             self.clamp_col();
-            self.modified = true;
+            self.mark_changed();
         }
         self.mode = Mode::Normal;
         self.visual_anchor = None;
@@ -849,6 +869,16 @@ fn byte_index(s: &str, char_index: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_history_has_a_memory_budget() {
+        let mut editor = Editor::new(&"x".repeat(1024 * 1024));
+        for _ in 0..32 {
+            editor.checkpoint();
+        }
+        assert!(editor.history_bytes <= MAX_UNDO_BYTES);
+        assert!(editor.history.len() <= 16);
+    }
 
     fn key(ch: char) -> KeyEvent {
         KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)

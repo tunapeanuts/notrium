@@ -7,7 +7,7 @@ mod cloister;
 mod facade;
 mod glass;
 mod home;
-mod markdown;
+pub(crate) mod markdown;
 mod math;
 mod ornament;
 mod overlay;
@@ -543,6 +543,24 @@ mod tests {
     use crate::vault::Vault;
     use ratatui::{Terminal, backend::TestBackend};
     use std::path::PathBuf;
+
+    #[test]
+    fn theme_switch_changes_palette_and_backdrop() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
+        let mut app = App::new(Vault::open(root).unwrap(), false);
+        app.theme = crate::theme::ThemeId::Stone;
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let stone = terminal.backend().buffer().clone();
+        app.theme = crate::theme::ThemeId::SainteChapelle;
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let glass = terminal.backend().buffer();
+        assert_ne!(stone, *glass);
+        assert_eq!(glass[(0, 0)].bg, Color::Rgb(16, 16, 28));
+        if std::env::var_os("NOTRIUM_SNAPSHOT").is_some() {
+            println!("chapelle 100x30\n{}", snapshot(&terminal));
+        }
+    }
 
     fn snapshot(terminal: &Terminal<TestBackend>) -> String {
         let buffer = terminal.backend().buffer();

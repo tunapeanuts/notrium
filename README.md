@@ -70,6 +70,8 @@ Vim 操作と Markdown プレビューは主要操作に絞った実装です。
 
 ## 開発
 
+構成、計測方法、残る改善候補は [設計と性能の記録](docs/architecture.md) にまとめています。
+
 ```bash
 cargo test --offline
 cargo fmt --check

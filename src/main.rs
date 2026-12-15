@@ -73,6 +73,14 @@ struct GraphCache {
     towns: HashMap<usize, Rc<graph::Town>>,
 }
 
+struct PreviewCache {
+    writing: usize,
+    revision: u64,
+    width: u16,
+    copy: Option<usize>,
+    page: Rc<ui::markdown::Page>,
+}
+
 pub(crate) struct App {
     pub vault: Vault,
     pub editor: Editor,
@@ -105,13 +113,16 @@ pub(crate) struct App {
     /// last draw, so its keys move through the town that was drawn.
     pub graph_storeys: Cell<usize>,
     graph_cache: RefCell<GraphCache>,
+    preview_cache: RefCell<Option<PreviewCache>>,
 }
 
 impl App {
     /// Slow, continuous decoration: the light on the arcade, the walkers in the
     /// cloister, and the water behind the page. Paused under a pop-up.
     pub(crate) fn ambient_motion(&self) -> bool {
-        self.motion && self.overlay.is_none()
+        self.motion
+            && self.overlay.is_none()
+            && (self.screen != Screen::Scriptorium || self.editor.mode != Mode::Insert)
     }
 
     /// 0..=1 progress of an animation that started at `at`; 1 when motion is off.
@@ -131,11 +142,7 @@ impl App {
                 || self.progress(anim.overlay_at, OVERLAY_MS) < 1.0
                 || self.progress(anim.mode_at, MODE_MS) < 1.0
                 || self.progress(anim.select_at, SELECT_MS) < 1.0
-                || self.progress(anim.saved_at, SAVE_MS) < 1.0
-                || anim
-                    .ink
-                    .iter()
-                    .any(|&(_, _, at)| self.progress(Some(at), INK_MS) < 1.0))
+                || self.progress(anim.saved_at, SAVE_MS) < 1.0)
     }
 
     fn frame_interval(&self) -> Duration {
@@ -192,6 +199,7 @@ impl App {
             view_rows: Cell::new(12),
             graph_storeys: Cell::new(3),
             graph_cache: RefCell::new(GraphCache::default()),
+            preview_cache: RefCell::new(None),
         }
     }
 
@@ -214,6 +222,31 @@ impl App {
         }))
     }
 
+    fn preview_page(&self, width: u16, copy: Option<usize>) -> Rc<ui::markdown::Page> {
+        let cache = self.preview_cache.borrow();
+        if let Some(previous) = cache.as_ref()
+            && previous.writing == self.writing
+            && previous.width == width
+            && previous.copy == copy
+            && (previous.revision == self.editor.revision
+                || self
+                    .last_edit
+                    .is_some_and(|at| at.elapsed() < Duration::from_millis(180)))
+        {
+            return Rc::clone(&previous.page);
+        }
+        drop(cache);
+        let page = Rc::new(ui::markdown::typeset(&self.editor.lines, width, copy));
+        *self.preview_cache.borrow_mut() = Some(PreviewCache {
+            writing: self.writing,
+            revision: self.editor.revision,
+            width,
+            copy,
+            page: Rc::clone(&page),
+        });
+        page
+    }
+
     fn set_status(&mut self, status: String) {
         self.status = status;
         self.status_until = Some(Instant::now() + Duration::from_secs(2));
@@ -233,6 +266,7 @@ impl App {
     fn run(&mut self, terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
         let mut last_frame = Instant::now();
         let mut cursor_mode = None;
+        let mut needs_draw = true;
         while !self.should_quit {
             let now = Instant::now();
             if self.ambient_motion() {
@@ -245,12 +279,21 @@ impl App {
                 cursor_mode = Some(mode);
                 set_cursor_shape(mode);
             }
-            terminal.draw(|frame| ui::draw(frame, self))?;
-            if event::poll(self.frame_interval())?
-                && let Event::Key(key) = event::read()?
-                && (key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat)
-            {
-                self.handle_key(key)?;
+            if needs_draw {
+                terminal.draw(|frame| ui::draw(frame, self))?;
+                needs_draw = false;
+            }
+            if event::poll(self.frame_interval())? {
+                match event::read()? {
+                    Event::Key(key)
+                        if key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat =>
+                    {
+                        self.handle_key(key)?;
+                        needs_draw = true;
+                    }
+                    Event::Resize(_, _) => needs_draw = true,
+                    _ => {}
+                }
             }
             if self.editor.modified
                 && self
@@ -258,7 +301,21 @@ impl App {
                     .is_some_and(|when| when.elapsed() >= Duration::from_millis(AUTOSAVE_MS))
             {
                 self.save_current()?;
+                needs_draw = true;
             }
+            if self
+                .status_until
+                .is_some_and(|until| until <= Instant::now())
+            {
+                self.status_until = None;
+                needs_draw = true;
+            }
+            needs_draw |= self.transitioning()
+                || self.ambient_motion()
+                || self.last_edit.is_some() && self.editor.modified
+                || self
+                    .status_until
+                    .is_some_and(|until| until > Instant::now());
         }
         let _ = crossterm::execute!(
             io::stdout(),
@@ -412,8 +469,9 @@ impl App {
                 _ => {}
             }
         }
+        let revision = self.editor.revision;
         let action = self.editor.handle_key(key);
-        if self.editor.modified {
+        if self.editor.revision != revision {
             self.last_edit = Some(Instant::now());
         }
         self.keep_cursor_visible();
@@ -437,6 +495,7 @@ impl App {
                     .get(self.writing)
                     .map(|note| Editor::new(&note.body))
                     .unwrap_or_else(|| Editor::new(""));
+                *self.preview_cache.borrow_mut() = None;
                 self.last_edit = None;
                 self.screen = Screen::Vestibule;
                 self.set_status("Unsaved changes discarded".into());
@@ -662,6 +721,7 @@ impl App {
                         .get(self.selected)
                         .map(|note| Editor::new(&note.body))
                         .unwrap_or_else(|| Editor::new(""));
+                    *self.preview_cache.borrow_mut() = None;
                     if self.vault.notes.is_empty() {
                         self.screen = Screen::Vestibule;
                     }
@@ -690,6 +750,7 @@ impl App {
         self.selected = index;
         self.writing = index;
         self.editor = Editor::new(&self.vault.notes[index].body);
+        *self.preview_cache.borrow_mut() = None;
         self.screen = Screen::Scriptorium;
         self.set_status(format!("Opened {}", self.vault.notes[index].path.display()));
         Ok(())
@@ -809,6 +870,29 @@ mod tests {
         fs::remove_dir_all(path).unwrap();
     }
 
+    #[test]
+    fn preview_cache_refreshes_after_edit_and_theme_choice_is_saved() {
+        let path = env::temp_dir().join(format!("notrium-preview-test-{}", std::process::id()));
+        let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
+        let index = app.vault.create_note("Page").unwrap();
+        app.open_note(index).unwrap();
+        let first = app.preview_page(60, None);
+        assert!(Rc::ptr_eq(&first, &app.preview_page(60, None)));
+        app.handle_key(key(KeyCode::Char('i'))).unwrap();
+        app.handle_key(key(KeyCode::Char('x'))).unwrap();
+        assert!(Rc::ptr_eq(&first, &app.preview_page(60, None)));
+        app.last_edit = Some(Instant::now() - Duration::from_millis(250));
+        app.handle_key(key(KeyCode::Esc)).unwrap();
+        app.handle_key(key(KeyCode::Char('h'))).unwrap();
+        assert!(app.last_edit.unwrap().elapsed() >= Duration::from_millis(180));
+        assert!(!Rc::ptr_eq(&first, &app.preview_page(60, None)));
+        app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL))
+            .unwrap();
+        assert_eq!(app.theme, ThemeId::SainteChapelle);
+        assert_eq!(ThemeId::load(&path), ThemeId::SainteChapelle);
+        fs::remove_dir_all(path).unwrap();
+    }
+
     /// Run explicitly with `cargo test --release -- --ignored --nocapture`.
     /// This is a repeatable smoke benchmark, not a CI timing assertion.
     #[test]
@@ -819,6 +903,10 @@ mod tests {
             .ok()
             .and_then(|value| value.parse::<usize>().ok())
             .unwrap_or(1000);
+        let body_kb = env::var("NOTRIUM_BENCH_BODY_KB")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(0);
         let path = env::temp_dir().join(format!(
             "notrium-perf-{}-{}",
             std::process::id(),
@@ -831,16 +919,22 @@ mod tests {
             } else {
                 index + 1
             };
-            fs::write(
-                path.join(format!("Note {index:04}.md")),
-                format!("# Note {index:04}\n\nA local thought about [[Note {link:04}]].\n"),
-            )
-            .unwrap();
+            let mut body =
+                format!("# Note {index:04}\n\nA local thought about [[Note {link:04}]].\n");
+            if index == 0 && body_kb > 0 {
+                body.push_str(
+                    &"A long paragraph about an arch and its light.\n".repeat(body_kb * 1024 / 47),
+                );
+            }
+            fs::write(path.join(format!("Note {index:04}.md")), body).unwrap();
         }
         let start = Instant::now();
         let vault = Vault::open(path.clone()).unwrap();
         let open = start.elapsed();
         let mut app = App::new(vault, false);
+        if env::var("NOTRIUM_BENCH_THEME").as_deref() == Ok("chapelle") {
+            app.theme = ThemeId::SainteChapelle;
+        }
         let start = Instant::now();
         for _ in 0..30 {
             std::hint::black_box(app.vault.search("local thought"));
@@ -857,7 +951,9 @@ mod tests {
             }
             frames.push((screen, start.elapsed() / 10));
         }
-        eprintln!("notes={count} open={open:?} search={search:?} frames={frames:?}");
+        eprintln!(
+            "notes={count} body_kb={body_kb} open={open:?} search={search:?} frames={frames:?}"
+        );
         fs::remove_dir_all(path).unwrap();
     }
 

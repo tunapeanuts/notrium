@@ -241,7 +241,7 @@ fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) {
 fn draw_preview(frame: &mut Frame, area: Rect, app: &App) {
     // The code block `yc` would copy shows its key.
     let copy = crate::editor::code_block(&app.editor.lines, app.editor.row).map(|(open, _)| open);
-    let page = markdown::typeset(&app.editor.lines, area.width, copy);
+    let page = app.preview_page(area.width, copy);
     // Keep the preview level with the editor: its top shows what the
     // editor's top line became.
     let offset = page
@@ -250,7 +250,14 @@ fn draw_preview(frame: &mut Frame, area: Rect, app: &App) {
         .copied()
         .unwrap_or(0)
         .min(page.lines.len().saturating_sub(1)) as u16;
-    frame.render_widget(Paragraph::new(page.lines).scroll((offset, 0)), area);
+    let visible = page
+        .lines
+        .iter()
+        .skip(usize::from(offset))
+        .take(usize::from(area.height))
+        .cloned()
+        .collect::<Vec<_>>();
+    frame.render_widget(Paragraph::new(visible), area);
 }
 
 /// Cell offset that keeps the character under the cursor fully on screen.

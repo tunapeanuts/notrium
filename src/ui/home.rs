@@ -23,7 +23,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     // as they need; on a narrow screen, whichever of the two has the keys.
     let folders = app.vault.folders();
     let shown = app.vault.notes_in(&chosen_folder(app, &folders).0).len();
-    let wanted = shown.max(folders.len() + 3) as u16 + 2;
+    let wanted = u16::try_from(shown.max(folders.len() + 3))
+        .unwrap_or(u16::MAX)
+        .saturating_add(2);
     // On the bay the lists keep to about half the height, leaving the sky
     // above them and the water around them; they scroll when longer.
     let scenic = area.height >= 20 && area.width >= 60;
@@ -116,10 +118,28 @@ fn draw_notes(frame: &mut Frame, area: Rect, app: &App, folders: &[(Folder, usiz
     let focused = !app.home_on_folders;
     let block = home_pane(folder.label(), "✦", focused);
     let inner_width = usize::from(block.inner(area).width).saturating_sub(2);
-    let items: Vec<ListItem> = app
-        .vault
-        .notes_in(folder)
-        .into_iter()
+    let notes = app.vault.notes_in(folder);
+    if notes.is_empty() {
+        frame.render_widget(
+            Paragraph::new(vec![
+                Line::default(),
+                Line::from("No notes yet.".fg(GRANITE)),
+                Line::from(chips(&[("n", "write the first note")])),
+            ])
+            .centered()
+            .block(block),
+            area,
+        );
+        return;
+    }
+    let selected = app.home_selected.min(notes.len() - 1);
+    let visible = usize::from(block.inner(area).height).max(1);
+    let start = selected
+        .saturating_sub(visible / 2)
+        .min(notes.len().saturating_sub(visible));
+    let items: Vec<ListItem> = notes[start..(start + visible).min(notes.len())]
+        .iter()
+        .copied()
         .map(|index| {
             let note = &app.vault.notes[index];
             let when = relative_time(note.modified);
@@ -133,22 +153,8 @@ fn draw_notes(frame: &mut Frame, area: Rect, app: &App, folders: &[(Folder, usiz
             ]))
         })
         .collect();
-    if items.is_empty() {
-        frame.render_widget(
-            Paragraph::new(vec![
-                Line::default(),
-                Line::from("No notes yet.".fg(GRANITE)),
-                Line::from(chips(&[("n", "write the first note")])),
-            ])
-            .centered()
-            .block(block),
-            area,
-        );
-        return;
-    }
     let (symbol, style) = chosen_style(focused);
-    let mut state =
-        ListState::default().with_selected(Some(app.home_selected.min(items.len() - 1)));
+    let mut state = ListState::default().with_selected(Some(selected - start));
     frame.render_stateful_widget(
         List::new(items)
             .block(block)
