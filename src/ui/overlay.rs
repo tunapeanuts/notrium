@@ -1,0 +1,453 @@
+//! Panels that open over the current screen: search, new note, delete, help.
+
+use ratatui::{
+    Frame,
+    layout::{Constraint, Layout, Margin, Offset, Rect},
+    style::{Color, Modifier, Style, Stylize},
+    text::{Line, Span},
+    widgets::{
+        Block, BorderType, Cell, Clear, HighlightSpacing, List, ListItem, ListState, Paragraph,
+        Row, Shadow, Table, Wrap,
+    },
+};
+use unicode_width::UnicodeWidthStr;
+
+use super::{chips, truncate};
+use crate::{
+    App, OVERLAY_MS, Overlay, fx,
+    theme::{APSE, GRANITE, IVORY, MORTAR, NAVE, RUST, SAND, SHADOW, TAWNY, ease_out_cubic, mix},
+};
+
+pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
+    let t = app.progress(app.anim.overlay_at, OVERLAY_MS);
+    fx::dim(frame.buffer_mut(), area, 0.6 * ease_out_cubic(t));
+
+    let (width, height, accent, title) = match overlay {
+        Overlay::Search { .. } => (100, 20, TAWNY, "Search the vault"),
+        Overlay::NewNote { .. } => (60, 10, TAWNY, "New note"),
+        Overlay::DeleteConfirm => (56, 9, RUST, "Remove note"),
+        Overlay::Help => (84, 30, TAWNY, "Help"),
+    };
+    let width = width.min(area.width.saturating_sub(4));
+    let height = height.min(area.height.saturating_sub(2));
+    let grow = ease_out_cubic(t);
+    let scaled_width = (f32::from(width) * (0.86 + 0.14 * grow)).round() as u16;
+    let scaled_height = (f32::from(height) * (0.7 + 0.3 * grow)).round().max(3.0) as u16;
+    let pop = area.centered(
+        Constraint::Length(scaled_width.min(area.width)),
+        Constraint::Length(scaled_height.min(area.height)),
+    );
+    frame.render_widget(Clear, pop);
+    // Square-cut like the rest of the stonework, its name centred over it.
+    let block = Block::bordered()
+        .border_type(BorderType::Plain)
+        .border_style(Style::new().fg(mix(MORTAR, accent, 0.4 + 0.6 * t)))
+        .title(
+            Line::from(Span::styled(
+                format!(" {title} "),
+                Style::new().fg(IVORY).bold(),
+            ))
+            .centered(),
+        )
+        .style(Style::new().bg(NAVE).fg(IVORY))
+        .shadow(
+            Shadow::overlay()
+                .style(
+                    Style::new()
+                        .bg(Color::Rgb(8, 8, 7))
+                        .fg(Color::Rgb(36, 34, 32)),
+                )
+                .offset(Offset::new(2, 1)),
+        );
+    let inner = block.inner(pop).inner(Margin::new(1, 0));
+    frame.render_widget(block, pop);
+    if inner.height == 0 || inner.width < 4 {
+        return;
+    }
+    match overlay {
+        Overlay::Search {
+            query,
+            results,
+            selected,
+        } => draw_search(frame, inner, app, query, results, *selected),
+        Overlay::NewNote { title } => draw_new(frame, inner, app, title),
+        Overlay::DeleteConfirm => draw_delete(frame, inner, app),
+        Overlay::Help => draw_help(frame, inner),
+    }
+}
+
+fn caret(color: Color) -> Span<'static> {
+    Span::styled("▏", Style::new().fg(color))
+}
+
+/// `text` split into spans with every case-insensitive occurrence of `query` lit.
+fn highlight(text: &str, query: &str, base: Style, lit: Style) -> Vec<Span<'static>> {
+    let query = query.trim();
+    if query.is_empty() {
+        return vec![Span::styled(text.to_string(), base)];
+    }
+    let lower = text.to_lowercase();
+    let needle = query.to_lowercase();
+    // Lower-casing can change byte lengths; only highlight when it does not.
+    if lower.len() != text.len() {
+        return vec![Span::styled(text.to_string(), base)];
+    }
+    let mut spans = Vec::new();
+    let mut cursor = 0;
+    while let Some(found) = lower[cursor..].find(&needle) {
+        let start = cursor + found;
+        let end = start + needle.len();
+        if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+            break;
+        }
+        if start > cursor {
+            spans.push(Span::styled(text[cursor..start].to_string(), base));
+        }
+        spans.push(Span::styled(text[start..end].to_string(), lit));
+        cursor = end;
+    }
+    if cursor < text.len() {
+        spans.push(Span::styled(text[cursor..].to_string(), base));
+    }
+    spans
+}
+
+fn draw_search(
+    frame: &mut Frame,
+    area: Rect,
+    app: &App,
+    query: &str,
+    results: &[usize],
+    selected: usize,
+) {
+    let [input, rule, body] = area.layout(&Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ]));
+    let count = Line::from(vec![
+        Span::styled(format!("{}", results.len()), Style::new().fg(IVORY).bold()),
+        Span::styled(
+            format!(" / {} notes", app.vault.notes.len()),
+            Style::new().fg(GRANITE),
+        ),
+    ]);
+    let count_width = count.width() as u16;
+    let [field, counter] = input.layout(&Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(count_width),
+    ]));
+    let mut typed = vec![Span::styled("⌕ ", Style::new().fg(TAWNY))];
+    if query.is_empty() {
+        typed.push(caret(TAWNY));
+        typed.push(Span::styled(
+            "title or text…",
+            Style::new().fg(GRANITE).italic(),
+        ));
+    } else {
+        typed.push(Span::styled(
+            query.to_string(),
+            Style::new().fg(IVORY).bold(),
+        ));
+        typed.push(caret(TAWNY));
+    }
+    frame.render_widget(Line::from(typed), field);
+    frame.render_widget(count, counter);
+    frame.render_widget(
+        Line::from("─".repeat(usize::from(rule.width)).fg(MORTAR)),
+        rule,
+    );
+
+    if results.is_empty() {
+        frame.render_widget(
+            Paragraph::new(vec![
+                Line::default(),
+                Line::from("Nothing in the vault matches.".fg(GRANITE)),
+                Line::from(chips(&[("Esc", "close"), ("n", "on Home: new note")])),
+            ])
+            .centered(),
+            body,
+        );
+        return;
+    }
+
+    let with_preview = body.width >= 64;
+    let [list_area, _, preview_area] = body.layout(&Layout::horizontal([
+        Constraint::Percentage(if with_preview { 44 } else { 100 }),
+        Constraint::Length(u16::from(with_preview)),
+        Constraint::Min(0),
+    ]));
+    let width = usize::from(list_area.width).saturating_sub(4);
+    let lit = Style::new()
+        .fg(IVORY)
+        .add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
+    let items: Vec<ListItem> = results
+        .iter()
+        .map(|&index| {
+            let note = &app.vault.notes[index];
+            let place = note.collection().unwrap_or_default();
+            let title = truncate(&note.title, width.saturating_sub(place.width().min(12) + 3));
+            let mut spans = vec![Span::styled("◆ ", Style::new().fg(MORTAR))];
+            spans.extend(highlight(&title, query, Style::new().fg(IVORY), lit));
+            spans.push(Span::styled(
+                format!("  {}", truncate(&place, 12)),
+                Style::new().fg(GRANITE),
+            ));
+            ListItem::new(Line::from(spans))
+        })
+        .collect();
+    let mut state = ListState::default().with_selected(Some(selected));
+    frame.render_stateful_widget(
+        List::new(items)
+            .highlight_symbol(Line::from("▌".fg(TAWNY)))
+            .highlight_spacing(HighlightSpacing::Always)
+            .highlight_style(Style::new().bg(APSE).bold()),
+        list_area,
+        &mut state,
+    );
+
+    if with_preview && let Some(note) = results.get(selected).map(|&i| &app.vault.notes[i]) {
+        let block = Block::new()
+            .borders(ratatui::widgets::Borders::LEFT)
+            .border_style(Style::new().fg(MORTAR))
+            .style(Style::new().bg(NAVE));
+        let inner = block.inner(preview_area).inner(Margin::new(1, 0));
+        frame.render_widget(block, preview_area);
+        let lines: Vec<&str> = note.body.lines().collect();
+        let needle = query.trim().to_lowercase();
+        let hit = if needle.is_empty() {
+            0
+        } else {
+            lines
+                .iter()
+                .position(|line| line.to_lowercase().contains(&needle))
+                .unwrap_or(0)
+        };
+        let start = hit.saturating_sub(2);
+        let mut text = vec![
+            Line::from(Span::styled(
+                note.title.clone(),
+                Style::new().fg(IVORY).bold(),
+            )),
+            Line::from(Span::styled(
+                note.path.display().to_string(),
+                Style::new().fg(GRANITE),
+            )),
+            Line::default(),
+        ];
+        let mark = Style::new().fg(IVORY).bg(mix(SHADOW, SAND, 0.38)).bold();
+        for (offset, line) in lines
+            .iter()
+            .enumerate()
+            .skip(start)
+            .take(usize::from(inner.height))
+        {
+            let base = if offset == hit && !needle.is_empty() {
+                Style::new().fg(IVORY)
+            } else {
+                Style::new().fg(mix(GRANITE, IVORY, 0.4))
+            };
+            text.push(Line::from(highlight(line, query, base, mark)));
+        }
+        frame.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }), inner);
+    }
+}
+
+fn draw_new(frame: &mut Frame, area: Rect, app: &App, title: &str) {
+    let [hint, _, field, place, _, keys] = area.layout(&Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(3),
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+    ]));
+    frame.render_widget(Line::from("Give this page a title.".fg(GRANITE)), hint);
+    let input = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(TAWNY))
+        .style(Style::new().bg(SHADOW));
+    let mut spans = vec![Span::styled("✧ ", Style::new().fg(TAWNY))];
+    if title.is_empty() {
+        spans.push(caret(TAWNY));
+        spans.push(Span::styled("Untitled", Style::new().fg(GRANITE).italic()));
+    } else {
+        spans.push(Span::styled(
+            title.to_string(),
+            Style::new().fg(IVORY).bold(),
+        ));
+        spans.push(caret(TAWNY));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)).block(input), field);
+    let vault = app
+        .vault
+        .root
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let name = if title.trim().is_empty() {
+        "Untitled"
+    } else {
+        title.trim()
+    };
+    frame.render_widget(
+        Line::from(vec![
+            Span::styled("→ ", Style::new().fg(MORTAR)),
+            Span::styled(
+                truncate(
+                    &format!("{vault}/{name}.md"),
+                    usize::from(place.width).saturating_sub(2),
+                ),
+                Style::new().fg(GRANITE),
+            ),
+        ]),
+        place,
+    );
+    frame.render_widget(
+        Line::from(chips(&[("↵", "create"), ("Esc", "cancel")])).right_aligned(),
+        keys,
+    );
+}
+
+fn draw_delete(frame: &mut Frame, area: Rect, app: &App) {
+    let name = app
+        .vault
+        .notes
+        .get(app.writing)
+        .map(|note| note.title.as_str())
+        .unwrap_or("this note");
+    let [_, question, detail, _, buttons] = area.layout(&Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+    ]));
+    frame.render_widget(
+        Line::from(vec![
+            Span::styled("Remove ", Style::new().fg(IVORY)),
+            Span::styled(
+                truncate(name, usize::from(question.width).saturating_sub(10)),
+                Style::new().fg(RUST).bold(),
+            ),
+            Span::styled("?", Style::new().fg(IVORY)),
+        ])
+        .centered(),
+        question,
+    );
+    frame.render_widget(
+        Line::from("The Markdown file is deleted from disk.".fg(GRANITE)).centered(),
+        detail,
+    );
+    frame.render_widget(
+        Line::from(vec![
+            Span::styled(" y ", Style::new().fg(SHADOW).bg(RUST).bold()),
+            Span::styled(" Delete ", Style::new().fg(IVORY).bg(mix(RUST, NAVE, 0.6))),
+            Span::raw("    "),
+            Span::styled(" Esc ", Style::new().fg(SHADOW).bg(GRANITE).bold()),
+            Span::styled(" Keep ", Style::new().fg(IVORY).bg(APSE)),
+        ])
+        .centered(),
+        buttons,
+    );
+}
+
+fn draw_help(frame: &mut Frame, area: Rect) {
+    let sections: &[(&str, &[(&str, &str)])] = &[
+        (
+            "HOME",
+            &[
+                ("n", "new note"),
+                ("/", "search titles and text"),
+                ("j k  ↵", "choose a folder or note · open it"),
+                ("h l  Tab", "move between folders and notes"),
+                ("r", "resume the latest note"),
+                ("g  1 2 3", "graph · switch screens"),
+                ("2", "back to the note being written"),
+                ("t  ^T", "switch theme (Ctrl+T works everywhere)"),
+            ],
+        ),
+        (
+            "EDITOR",
+            &[
+                ("i a o", "insert · append · new line"),
+                ("Esc", "back to Normal"),
+                ("h j k l", "move · 0 $ line ends · gg G top/bottom"),
+                ("x  dd  u", "delete char · delete line · undo"),
+                ("v  d", "select · delete selection"),
+                ("^S ^P ^G", "save · preview · graph"),
+                (":q  ^O", "back to Home to choose another note"),
+                ("↵", "lists and quotes carry on · twice ends the list"),
+                ("Tab ⇧Tab", "nest a list item · bring it back out"),
+                (
+                    "yc  yy  v…y",
+                    "copy the code block · the line · the selection",
+                ),
+            ],
+        ),
+        (
+            "COMMAND",
+            &[
+                (":w :q :wq", "save · home · save and quit"),
+                (":new :delete", "create · remove this note"),
+                (":graph :preview", "graph · preview"),
+            ],
+        ),
+        (
+            "GRAPH",
+            &[
+                ("h l  k j", "along the street · up and down a building"),
+                ("Tab", "the next building's portal"),
+                ("g  G  ↵", "the first piece · the last · open it"),
+                ("2", "back to the note being written"),
+                ("1", "home"),
+                ("Esc", "back to where you came from"),
+            ],
+        ),
+    ];
+    let mut rows = Vec::new();
+    for (name, keys) in sections {
+        for (i, (key, meaning)) in keys.iter().enumerate() {
+            rows.push(Row::new(vec![
+                Cell::from(if i == 0 { *name } else { "" }).style(Style::new().fg(TAWNY).bold()),
+                Cell::from(Line::from(Span::styled(
+                    *key,
+                    Style::new().fg(IVORY).bold(),
+                ))),
+                Cell::from(Span::styled(
+                    *meaning,
+                    Style::new().fg(mix(GRANITE, IVORY, 0.35)),
+                )),
+            ]));
+        }
+        rows.push(Row::new(vec![Cell::from(""); 3]));
+    }
+    let [table_area, footer] = area.layout(&Layout::vertical([
+        Constraint::Min(0),
+        Constraint::Length(1),
+    ]));
+    frame.render_widget(
+        Table::new(
+            rows,
+            [
+                Constraint::Length(8),
+                Constraint::Length(17),
+                Constraint::Min(10),
+            ],
+        )
+        .column_spacing(1),
+        table_area,
+    );
+    frame.render_widget(
+        Line::from(vec![
+            Span::styled(
+                "Every note is a plain Markdown file.  ",
+                Style::new().fg(GRANITE),
+            ),
+            Span::styled("Esc", Style::new().fg(TAWNY).bold()),
+            Span::styled(" closes", Style::new().fg(GRANITE)),
+        ])
+        .centered(),
+        footer,
+    );
+}

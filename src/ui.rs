@@ -1,458 +1,484 @@
-use std::{collections::BTreeSet, path::Path, time::Instant};
+//! Rendering. Each screen draws a still frame with Ratatui widgets; `fx` then
+//! animates the frame (transitions, glows) from the timestamps in `App::anim`.
+
+mod bay;
+mod braille;
+mod cloister;
+mod facade;
+mod glass;
+mod home;
+mod markdown;
+mod math;
+mod ornament;
+mod overlay;
+mod write;
+
+use std::{
+    path::Path,
+    rc::Rc,
+    time::{Instant, SystemTime},
+};
 
 use ratatui::{
     Frame,
-    layout::{Alignment, Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    layout::{Constraint, Layout, Rect},
+    style::{Color, Modifier, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::{Block, BorderType, Paragraph, Tabs},
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::{App, Overlay, Screen, editor::Mode, graph};
+use crate::{
+    AUTOSAVE_MS, App, MODE_MS, SAVE_MS, SCREEN_MS, Screen,
+    editor::Mode,
+    fx,
+    theme::{
+        GOLD, GRANITE, IVORY, MORTAR, NAVE, RUBRIC, SAND, SEA, SHADOW, SLATE, TAWNY, ease_in_out,
+        ease_out_cubic, mix,
+    },
+};
 
-const NIGHT: Color = Color::Rgb(16, 16, 28);
-const PANEL: Color = Color::Rgb(22, 24, 43);
-const IVORY: Color = Color::Rgb(244, 236, 216);
-const MUTED: Color = Color::Rgb(113, 118, 148);
-const GOLD: Color = Color::Rgb(242, 198, 109);
-const SAPPHIRE: Color = Color::Rgb(65, 105, 225);
-const RUBY: Color = Color::Rgb(230, 57, 104);
-const EMERALD: Color = Color::Rgb(53, 201, 154);
-const AMETHYST: Color = Color::Rgb(167, 139, 250);
-const JEWELS: [Color; 5] = [SAPPHIRE, RUBY, EMERALD, AMETHYST, GOLD];
+pub const MIN_WIDTH: u16 = 43;
+pub const MIN_HEIGHT: u16 = 14;
+
+const TABS: [&str; 3] = ["Home", "Editor", "Graph"];
+
+/// Facts about the vault that several panes need, computed once per frame.
+pub struct Scene {
+    pub links: Rc<Vec<(usize, usize)>>,
+}
+
+impl Scene {
+    fn new(app: &App) -> Self {
+        Self {
+            links: app.graph_links(),
+        }
+    }
+}
 
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
-    frame.render_widget(
-        Block::default().style(Style::default().bg(NIGHT).fg(IVORY)),
-        area,
-    );
-    if area.width < 43 || area.height < 14 {
+    frame.render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
+    if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         draw_small(frame, area);
+        app.theme.colorize(frame.buffer_mut(), area);
         return;
     }
-    let parts = Layout::vertical([
-        Constraint::Length(3),
+    let [header, body, status] = area.layout(&Layout::vertical([
+        Constraint::Length(header_height(area)),
         Constraint::Min(4),
-        Constraint::Length(2),
-    ])
-    .split(area);
-    draw_header(frame, parts[0], app);
+        Constraint::Length(1),
+    ]));
+    let scene = Scene::new(app);
+    draw_header(frame, header, app);
     match app.screen {
-        Screen::Vestibule => draw_home(frame, parts[1], app),
-        Screen::Scriptorium => draw_scriptorium(frame, parts[1], app),
-        Screen::RoseWindow => draw_rose(frame, parts[1], app),
+        Screen::Vestibule => home::draw(frame, body, app, &scene),
+        Screen::Scriptorium => write::draw(frame, body, app),
+        Screen::Cloister => cloister::draw(frame, body, app, &scene),
     }
-    draw_status(frame, parts[2], app);
+    let entering = app.progress(app.anim.screen_at, SCREEN_MS);
+    if entering < 1.0 {
+        fx::reveal(frame.buffer_mut(), body, ease_out_cubic(entering));
+    }
+    draw_status(frame, status, app, &scene);
     if let Some(overlay) = &app.overlay {
-        draw_overlay(frame, area, app, overlay);
+        overlay::draw(frame, area, app, overlay);
     }
+    app.theme.colorize(frame.buffer_mut(), area);
+}
+
+/// Mont-Saint-Michel in Braille dots, one character tall so it stands on the
+/// header's rule without crossing it: the spire on the abbey church, the
+/// village climbing the gentle slope on the left, the sheer walls of the
+/// Merveille on the right, and the shore beneath.
+const MONT: [&str; 4] = [
+    "........#...",
+    ".......###..",
+    "....#######.",
+    "############",
+];
+
+/// The mark as one row of Braille cells.
+pub fn mont() -> String {
+    // Dot bits of a Braille cell, by (column, row) within the cell.
+    const BITS: [[u32; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
+    (0..MONT[0].len() / 2)
+        .map(|cell| {
+            let mut bits = 0;
+            for (dx, column) in BITS.iter().enumerate() {
+                for (dy, bit) in column.iter().enumerate() {
+                    if MONT[dy].as_bytes()[cell * 2 + dx] == b'#' {
+                        bits |= bit;
+                    }
+                }
+            }
+            char::from_u32(0x2800 + bits).unwrap_or(' ')
+        })
+        .collect()
+}
+
+/// The mark coloured like the Mount on the home screen at dusk: the walls
+/// lit from the left in warm stone, the far side of the spire falling into
+/// blue-grey shade. It holds still: no light passes over it.
+fn mont_spans() -> Vec<Span<'static>> {
+    let lit = mix(mix(SAND, GOLD, 0.3), IVORY, 0.3);
+    let shade = mix(mix(SLATE, GRANITE, 0.35), IVORY, 0.05);
+    let cells: Vec<char> = mont().chars().collect();
+    let last = cells.len().saturating_sub(1).max(1) as f32;
+    cells
+        .into_iter()
+        .enumerate()
+        .map(|(i, cell)| {
+            let t = (i as f32 / last).powf(1.6);
+            Span::styled(cell.to_string(), Style::new().fg(mix(lit, shade, t)))
+        })
+        .collect()
+}
+
+pub fn mont_line() -> Line<'static> {
+    Line::from(mont_spans())
+}
+
+/// The mount and the name in bold capitals, set close. The name is
+/// coloured like the evening sky over the bay on the home screen: the
+/// blue-grey overhead on the left, warming to the rose of the horizon on the
+/// right. It holds still.
+fn brand_line() -> Line<'static> {
+    let mut spans = mont_spans();
+    spans.push(Span::raw(" "));
+    let sky = mix(mix(SLATE, SEA, 0.3), IVORY, 0.42);
+    let glow = mix(mix(TAWNY, RUBRIC, 0.45), IVORY, 0.12);
+    let name = "NOTRIUM";
+    let last = (name.len() - 1) as f32;
+    for (i, letter) in name.chars().enumerate() {
+        let color = mix(sky, glow, i as f32 / last);
+        spans.push(Span::styled(
+            letter.to_string(),
+            Style::new().fg(color).bold(),
+        ));
+    }
+    Line::from(spans)
+}
+
+/// One row for the wordmark and tabs, one for the rule.
+fn header_height(_area: Rect) -> u16 {
+    2
 }
 
 fn draw_small(frame: &mut Frame, area: Rect) {
-    let message = "✥  notrium\n\nPlease enlarge the terminal to 43 × 14 or more.";
+    let text = vec![
+        brand_line(),
+        Line::default(),
+        Line::from(format!("Enlarge to {MIN_WIDTH} × {MIN_HEIGHT}").fg(GRANITE)),
+    ];
+    let height = (text.len() as u16).min(area.height);
     frame.render_widget(
-        Paragraph::new(message)
-            .alignment(Alignment::Center)
-            .style(Style::default().fg(GOLD)),
-        area,
+        Paragraph::new(text).centered(),
+        area.centered_vertically(Constraint::Length(height)),
     );
 }
 
+fn screen_index(screen: Screen) -> usize {
+    match screen {
+        Screen::Vestibule => 0,
+        Screen::Scriptorium => 1,
+        Screen::Cloister => 2,
+    }
+}
+
+/// Brand, tabs with a sliding underline, and the vault name.
 fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
-    let title = "✥  N O T R I U M";
-    put(
-        frame,
-        area.x + 2,
-        area.y,
-        title,
-        GOLD,
-        area.width.saturating_sub(4),
+    let [top, rule] = area.layout(&Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(1),
+    ]));
+    let brand = brand_line();
+    let brand_width = brand.width() as u16 + 3;
+    frame.render_widget(
+        brand,
+        Rect::new(top.x + 1, top.y, brand_width.saturating_sub(2), 1),
     );
+
     let vault_name = app
         .vault
         .root
         .file_name()
-        .map(|name| name.to_string_lossy())
-        .unwrap_or_else(|| app.vault.root.to_string_lossy());
-    let location = format!("{vault_name} · {} notes", app.vault.notes.len());
-    let title_end = area.x + 2 + UnicodeWidthStr::width(title) as u16;
-    let available = area.right().saturating_sub(title_end + 4) as usize;
-    let location = tail(&location, available);
-    let x = area
-        .right()
-        .saturating_sub(2 + UnicodeWidthStr::width(location.as_str()) as u16);
-    if x >= title_end + 2 {
-        put(frame, x, area.y, &location, MUTED, area.right() - x);
-    }
-
-    let subtitle = match app.screen {
-        Screen::Vestibule => "THE ARCHITECTURE OF THOUGHT",
-        Screen::Scriptorium => "SCRIPTORIUM  /  THE WRITING ROOM",
-        Screen::RoseWindow => "ROSE WINDOW  /  THE SHAPE OF IDEAS",
-    };
-    put(
-        frame,
-        area.x + 2,
-        area.y + 1,
-        subtitle,
-        MUTED,
-        area.width.saturating_sub(4),
-    );
-    let moving = app.ambient_motion();
-    for x in area.x + 1..area.right().saturating_sub(1) {
-        let color = if moving
-            && usize::from(x - area.x)
-                == (app.tick as usize / 2) % usize::from(area.width.saturating_sub(2).max(1))
-        {
-            GOLD
-        } else {
-            Color::Rgb(60, 68, 102)
-        };
-        put(frame, x, area.y + 2, "─", color, 1);
-    }
-}
-
-fn draw_home(frame: &mut Frame, area: Rect, app: &App) {
-    if area.height < 13 {
-        center(frame, area, area.y + 1, "N O T R I U M", IVORY);
-        center(
-            frame,
-            area,
-            area.y + 2,
-            "The architecture of thought",
-            MUTED,
-        );
-        center(frame, area, area.y + 4, "╱╲", GOLD);
-        center(frame, area, area.y + 5, "╱  ◆  ✧  ◇  ╲", EMERALD);
-        center(frame, area, area.y + 6, "╧══════════════╧", GOLD);
-        center(
-            frame,
-            area,
-            area.y + 8,
-            "n new   / search   r read   g graph",
-            GOLD,
-        );
-        return;
-    }
-    center(frame, area, area.y + 1, "N O T R I U M", IVORY);
-    center(
-        frame,
-        area,
-        area.y + 2,
-        "The architecture of thought",
-        MUTED,
-    );
-    let arch_height = area.height.saturating_sub(9).clamp(5, 11);
-    let arch_y = area.y + 4;
-    draw_arch(frame, area, arch_y, arch_height, app);
-    let collections = app
-        .vault
-        .notes
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| app.vault.root.to_string_lossy().into_owned());
+    let place = Line::from(vec![
+        Span::styled("▣ ", Style::new().fg(MORTAR)),
+        Span::styled(vault_name, Style::new().fg(GRANITE)),
+        Span::raw(" "),
+    ]);
+    let titles = TABS;
+    let tabs_width = titles
         .iter()
-        .filter_map(|note| note.path.components().next())
-        .map(|part| part.as_os_str().to_string_lossy().to_string())
-        .filter(|part| !part.ends_with(".md"))
-        .collect::<BTreeSet<_>>()
-        .len();
-    let info_y = (arch_y + arch_height + 1).min(area.bottom().saturating_sub(4));
-    center(
-        frame,
-        area,
-        info_y,
-        &format!(
-            "{} notes  ·  {} collections  ·  all yours, all local",
-            app.vault.notes.len(),
-            collections
-        ),
-        MUTED,
-    );
-    let menu_y = (info_y + 2).min(area.bottom().saturating_sub(2));
-    center(
-        frame,
-        area,
-        menu_y,
-        "n  NEW NOTE     /  SEARCH     r  READ     g  EXPLORE",
-        GOLD,
-    );
-    if menu_y + 1 < area.bottom() {
-        center(frame, area, menu_y + 1, "──  ✥  ──", SAPPHIRE);
-    }
-}
-
-fn draw_arch(frame: &mut Frame, area: Rect, y: u16, height: u16, app: &App) {
-    let center_x = area.x + area.width / 2;
-    let max_half = (area.width.saturating_sub(6) / 2).min(28);
-    let rise = height.min(4);
-    let seed = app.vault.notes.len() as u64 * 17 + 11;
-    for row in 0..height {
-        let half = if row < rise {
-            3 + (row * max_half.saturating_sub(3)) / rise.max(1)
-        } else {
-            max_half
-        };
-        let left = center_x.saturating_sub(half);
-        let right = (center_x + half).min(area.right().saturating_sub(1));
-        let yy = y + row;
-        if yy >= area.bottom() {
-            break;
-        }
-        if row == height - 1 {
-            put(frame, left, yy, "╚", GOLD, 1);
-            for x in left + 1..right {
-                put(frame, x, yy, "═", Color::Rgb(109, 89, 100), 1);
-            }
-            put(frame, right, yy, "╝", GOLD, 1);
-            continue;
-        }
-        put(frame, left, yy, if row < rise { "╱" } else { "║" }, GOLD, 1);
-        put(
-            frame,
-            right,
-            yy,
-            if row < rise { "╲" } else { "║" },
-            GOLD,
-            1,
-        );
-        if row >= 2 {
-            let mid_color =
-                if app.ambient_motion() && (app.tick / 3 + u64::from(row)).is_multiple_of(7) {
-                    GOLD
-                } else {
-                    Color::Rgb(65, 69, 106)
-                };
-            put(frame, center_x, yy, "│", mid_color, 1);
-            let mut x = left.saturating_add(3);
-            while x + 2 < right {
-                if x != center_x && x.abs_diff(center_x) > 1 {
-                    let hash = (u64::from(x) * 31 + u64::from(row) * 73 + seed) % 11;
-                    if hash < 7 {
-                        let glyph = match hash % 4 {
-                            0 => "◇",
-                            1 => "✧",
-                            2 => "◆",
-                            _ => "✦",
-                        };
-                        let phase = if app.ambient_motion() {
-                            app.tick / 8
-                        } else {
-                            0
-                        };
-                        let color = JEWELS[((hash + phase) % JEWELS.len() as u64) as usize];
-                        put(frame, x, yy, glyph, color, 1);
-                    }
-                }
-                x = x.saturating_add(4);
-            }
-        }
-    }
-}
-
-fn draw_scriptorium(frame: &mut Frame, area: Rect, app: &App) {
-    let show_sidebar = app.sidebar && area.width >= 72;
-    let show_preview = app.preview && area.width >= if show_sidebar { 105 } else { 78 };
-    let sidebar_width = if show_sidebar { 23 } else { 0 };
-    let editor_width = if show_preview {
-        (area.width - sidebar_width) * 58 / 100
+        .map(|title| title.width() as u16 + 3)
+        .sum::<u16>();
+    let place_width = if (place.width() as u16) + brand_width + tabs_width <= top.width {
+        place.width() as u16
     } else {
-        area.width - sidebar_width
+        0
     };
-    if show_sidebar {
-        let side = Rect::new(area.x, area.y, sidebar_width, area.height);
-        draw_sidebar(frame, side, app);
-    }
-    let pane = Rect::new(area.x + sidebar_width, area.y, editor_width, area.height);
-    draw_editor_pane(frame, pane, app);
-    if show_preview {
-        let preview = Rect::new(
-            pane.right(),
-            area.y,
-            area.right().saturating_sub(pane.right()),
-            area.height,
-        );
-        draw_preview(frame, preview, app);
+    let [_, tabs_area, _, place_area] = top.layout(&Layout::horizontal([
+        Constraint::Length(brand_width),
+        Constraint::Length(tabs_width),
+        Constraint::Min(0),
+        Constraint::Length(place_width),
+    ]));
+    let selected = screen_index(app.screen);
+    frame.render_widget(
+        Tabs::new(titles.iter().map(|title| Line::from(*title)))
+            .select(selected)
+            .style(Style::new().fg(GRANITE))
+            .highlight_style(Style::new().fg(IVORY).bold())
+            .divider(Span::styled("·", Style::new().fg(MORTAR)))
+            .padding(" ", " "),
+        tabs_area,
+    );
+    frame.render_widget(place.right_aligned(), place_area);
+
+    // Hairline with a lit segment that glides under the active tab.
+    let positions: Vec<(f32, f32)> = {
+        let mut x = f32::from(tabs_area.x);
+        titles
+            .iter()
+            .map(|title| {
+                let start = x + 1.0;
+                let width = title.width() as f32;
+                x += width + 3.0;
+                (start, width)
+            })
+            .collect()
+    };
+    let from = positions[screen_index(app.anim.prev_screen)];
+    let to = positions[selected];
+    let t = ease_in_out(app.progress(app.anim.screen_at, SCREEN_MS));
+    let start = from.0 + (to.0 - from.0) * t;
+    let width = from.1 + (to.1 - from.1) * t;
+    let buf = frame.buffer_mut();
+    for x in rule.left()..rule.right() {
+        let fx = f32::from(x) + 0.5;
+        let lit = fx > start && fx < start + width;
+        let edge = 1.0 - ((fx - (start + width / 2.0)).abs() / (width / 2.0 + 6.0)).min(1.0);
+        let (symbol, color) = if lit {
+            ("━", TAWNY)
+        } else {
+            ("─", mix(Color::Rgb(36, 34, 32), MORTAR, edge))
+        };
+        buf[(x, rule.y)].set_symbol(symbol).set_fg(color);
     }
 }
 
-fn draw_sidebar(frame: &mut Frame, area: Rect, app: &App) {
-    frame.render_widget(
-        Block::bordered()
-            .title("  COLONNADE  ")
-            .border_style(Style::default().fg(Color::Rgb(64, 75, 107)))
-            .style(Style::default().bg(PANEL)),
-        area,
-    );
-    if area.height < 5 {
-        return;
-    }
-    let mut y = area.y + 2;
-    put(
-        frame,
-        area.x + 2,
-        y,
-        "COLLECTIONS",
-        GOLD,
-        area.width.saturating_sub(4),
-    );
-    y += 2;
-    let mut groups = BTreeSet::new();
-    for note in &app.vault.notes {
-        if let Some(first) = note.path.components().next() {
-            let text = first.as_os_str().to_string_lossy();
-            if !text.ends_with(".md") {
-                groups.insert(text.to_string());
-            }
-        }
-    }
-    if groups.is_empty() {
-        groups.insert("Loose leaves".into());
-    }
-    for (i, group) in groups.iter().enumerate() {
-        if y + 3 >= area.bottom() {
-            break;
-        }
-        let text = format!("{} {}", if i == 0 { "◈" } else { "◇" }, group);
-        put(
-            frame,
-            area.x + 2,
-            y,
-            &text,
-            if i == 0 { SAPPHIRE } else { IVORY },
-            area.width.saturating_sub(4),
-        );
-        y += 1;
-    }
-    y = (y + 2).min(area.bottom().saturating_sub(2));
-    put(
-        frame,
-        area.x + 2,
-        y,
-        "NOTES",
-        GOLD,
-        area.width.saturating_sub(4),
-    );
-    y += 2;
-    for (i, note) in app.vault.notes.iter().enumerate() {
-        if y >= area.bottom().saturating_sub(1) {
-            break;
-        }
-        let text = format!(
-            "{} {}",
-            if i == app.selected { "›" } else { " " },
-            note.title
-        );
-        put(
-            frame,
-            area.x + 2,
-            y,
-            &text,
-            if i == app.selected { EMERALD } else { MUTED },
-            area.width.saturating_sub(4),
-        );
-        y += 1;
+pub fn mode_color(mode: Mode) -> Color {
+    match mode {
+        Mode::Normal => TAWNY,
+        Mode::Insert => SEA,
+        Mode::Visual => SLATE,
+        Mode::Command => SAND,
     }
 }
 
-fn draw_editor_pane(frame: &mut Frame, area: Rect, app: &App) {
-    let Some(note) = app.vault.notes.get(app.selected) else {
-        frame.render_widget(
-            Block::bordered()
-                .title("  SCRIPTORIUM  ")
-                .border_style(Style::default().fg(SAPPHIRE)),
-            area,
-        );
-        center(
-            frame,
-            area,
-            area.y + area.height / 2,
-            "Press Ctrl+N to make the first note",
-            GOLD,
-        );
-        return;
-    };
-    let title = format!(
-        "  {}  {}  ",
-        note.title,
-        if app.editor.modified { "✧" } else { "" }
-    );
-    frame.render_widget(
-        Block::bordered()
-            .title(title)
-            .border_style(Style::default().fg(Color::Rgb(72, 83, 118)))
-            .style(Style::default().bg(NIGHT)),
-        area,
-    );
-    if area.width < 10 || area.height < 4 {
-        return;
-    }
-    let text = Rect::new(area.x + 1, area.y + 2, area.width - 2, area.height - 3);
-    let content_width = usize::from(text.width.saturating_sub(5));
-    let horizontal_scroll = app
-        .editor
-        .lines
-        .get(app.editor.row)
-        .map(|line| horizontal_scroll(line, app.editor.col, content_width))
-        .unwrap_or(0);
-    let selected_rows = app.editor.selection();
-    for visual_row in 0..usize::from(text.height) {
-        let row = app.editor.scroll + visual_row;
-        if row >= app.editor.lines.len() {
-            break;
-        }
-        let yy = text.y + visual_row as u16;
-        let active = row == app.editor.row;
-        let number = format!("{:>3} │", row + 1);
-        put(
-            frame,
-            text.x,
-            yy,
-            &number,
-            if active {
-                GOLD
-            } else {
-                Color::Rgb(76, 80, 111)
+/// The current mode colour, blended from the previous one while it changes.
+pub fn live_mode_color(app: &App) -> Color {
+    let t = ease_in_out(app.progress(app.anim.mode_at, MODE_MS));
+    mix(
+        mode_color(app.anim.prev_mode),
+        mode_color(app.editor.mode),
+        t,
+    )
+}
+
+fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
+    frame.render_widget(Block::new().style(Style::new().bg(NAVE)), area);
+    let writing = app.screen == Screen::Scriptorium;
+    let (label, pill) = match app.screen {
+        Screen::Scriptorium => (
+            match app.editor.mode {
+                Mode::Normal => "NORMAL",
+                Mode::Insert => "INSERT",
+                Mode::Visual => "VISUAL",
+                Mode::Command => "COMMAND",
             },
-            text.width.min(5),
-        );
-        let line_area = Rect::new(text.x + 5, yy, text.width.saturating_sub(5), 1);
-        if let Some(((first, _), (last, _))) = selected_rows
-            && row >= first
-            && row <= last
-        {
-            frame.render_widget(
-                Block::default().style(Style::default().bg(Color::Rgb(47, 37, 71))),
-                line_area,
-            );
+            live_mode_color(app),
+        ),
+        Screen::Vestibule => ("HOME", GRANITE),
+        Screen::Cloister => ("GRAPH", GRANITE),
+    };
+    // A small stone plaque with its word cut in spaced capitals.
+    let mut left = vec![
+        Span::styled("▐", Style::new().fg(pill).bg(NAVE)),
+        Span::styled(
+            format!(" {} ", spaced(label)),
+            Style::new().fg(SHADOW).bg(pill).bold(),
+        ),
+        Span::styled("▌ ", Style::new().fg(pill).bg(NAVE)),
+    ];
+
+    let mut right = Vec::new();
+    if writing && !app.vault.notes.is_empty() {
+        if app.editor.modified {
+            if let Some(edited) = app.last_edit {
+                let t = (edited.elapsed().as_millis() as f32 / AUTOSAVE_MS as f32).min(1.0);
+                let filled = (t * 5.0).round() as usize;
+                right.push(Span::styled(
+                    format!("{}{}", "▰".repeat(filled), "▱".repeat(5 - filled)),
+                    Style::new().fg(TAWNY),
+                ));
+                right.push(Span::styled(" saving  ", Style::new().fg(GRANITE)));
+            } else {
+                right.push(Span::styled("● unsaved  ", Style::new().fg(TAWNY)));
+            }
+        } else {
+            let fresh = 1.0 - app.progress(app.anim.saved_at, SAVE_MS * 2);
+            right.push(Span::styled(
+                "✓ saved  ",
+                Style::new().fg(mix(GRANITE, SEA, fresh.max(0.35))),
+            ));
         }
-        frame.render_widget(
-            Paragraph::new(visible_line(
-                markdown_line(&app.editor.lines[row]),
-                horizontal_scroll,
-                content_width,
-            )),
-            line_area,
+        right.push(Span::styled(
+            format!("{}:{} ", app.editor.row + 1, app.editor.col + 1),
+            Style::new().fg(GRANITE),
+        ));
+    } else {
+        let links = scene.links.len();
+        right.push(Span::styled(
+            format!("{} notes · {} links ", app.vault.notes.len(), links),
+            Style::new().fg(GRANITE),
+        ));
+    }
+    let now = Instant::now();
+    if writing && app.editor.mode == Mode::Command {
+        left.push(Span::styled(
+            app.editor.command_text().to_string(),
+            Style::new().fg(IVORY).bold(),
+        ));
+        left.push(Span::styled("▏", Style::new().fg(TAWNY)));
+    } else if let Some(until) = app.status_until.filter(|until| *until > now) {
+        let remaining = (until - now).as_secs_f32() / 2.0;
+        left.push(Span::styled(
+            "✦ ",
+            Style::new().fg(mix(GRANITE, TAWNY, remaining)),
+        ));
+        left.push(Span::styled(
+            short_status(&app.status),
+            Style::new().fg(mix(GRANITE, IVORY, remaining.min(1.0))),
+        ));
+    } else {
+        let hints: &[(&str, &str)] = match (app.screen, area.width < 70) {
+            (Screen::Vestibule, true) => &[("n", "new"), ("Tab", "folders"), ("?", "help")],
+            (Screen::Vestibule, false) => &[
+                ("n", "new"),
+                ("/", "search"),
+                ("j/k", "choose"),
+                ("h/l", "folders · notes"),
+                ("↵", "open"),
+                ("g", "graph"),
+                ("?", "help"),
+            ],
+            (Screen::Scriptorium, true) => &[("i", "write"), (":q", "home"), ("?", "help")],
+            (Screen::Scriptorium, false) => &[
+                ("i", "write"),
+                ("^S", "save"),
+                ("^P", "preview"),
+                ("^G", "graph"),
+                (":q", "home"),
+                ("?", "help"),
+            ],
+            (Screen::Cloister, true) => &[("hjkl", "move"), ("2", "editor")],
+            (Screen::Cloister, false) => &[
+                ("h j k l", "move"),
+                ("Tab", "next building"),
+                ("↵", "open"),
+                ("2", "back to editor"),
+                ("1", "home"),
+                ("?", "help"),
+            ],
+        };
+        // Only as many hints as fit beside the right-hand readout.
+        let room = usize::from(area.width).saturating_sub(
+            Line::from(right.clone()).width() + Line::from(left.clone()).width() + 1,
+        );
+        let mut used = 0;
+        let mut fitted = Vec::new();
+        for hint in hints {
+            let width = hint.0.width() + hint.1.width() + 3;
+            if used + width > room {
+                break;
+            }
+            used += width;
+            fitted.push(*hint);
+        }
+        left.extend(
+            chips(&fitted)
+                .into_iter()
+                .map(|span| Span::styled(span.content.into_owned(), span.style)),
         );
     }
-    if app.editor.mode != Mode::Command
-        && app.editor.row >= app.editor.scroll
-        && app.editor.row < app.editor.scroll + usize::from(text.height)
-    {
-        let line = &app.editor.lines[app.editor.row];
-        let prefix = line
-            .chars()
-            .take(app.editor.col)
-            .map(display_width)
-            .sum::<usize>();
-        let x = text.x + 5 + prefix.saturating_sub(horizontal_scroll) as u16;
-        let y = text.y + (app.editor.row - app.editor.scroll) as u16;
-        if x < text.right() && y < text.bottom() {
-            frame.set_cursor_position((x, y));
-        }
+
+    let right = Line::from(right);
+    let right_width = (right.width() as u16).min(area.width / 2);
+    let [left_area, right_area] = area.layout(&Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(right_width),
+    ]));
+    frame.render_widget(Line::from(left), left_area);
+    frame.render_widget(right.right_aligned(), right_area);
+
+    // A short gold light runs along the bar when a note is saved.
+    let saved = app.progress(app.anim.saved_at, SAVE_MS);
+    if saved < 1.0 {
+        fx::sweep(
+            frame.buffer_mut(),
+            area,
+            ease_out_cubic(saved) * 1.2 - 0.1,
+            GOLD,
+            1.0 - saved * 0.5,
+        );
     }
 }
 
-fn display_width(ch: char) -> usize {
+/// Key hints: the key lit, its meaning quiet.
+pub fn chips<'a>(hints: &[(&'a str, &'a str)]) -> Vec<Span<'a>> {
+    let mut spans = Vec::new();
+    for (i, (key, label)) in hints.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled("  ", Style::new()));
+        }
+        spans.push(Span::styled(*key, Style::new().fg(TAWNY).bold()));
+        spans.push(Span::styled(format!(" {label}"), Style::new().fg(GRANITE)));
+    }
+    spans
+}
+
+/// Capitals cut with a space between letters, as in an inscription.
+pub fn spaced(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    for (i, ch) in text.chars().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.extend(ch.to_uppercase());
+    }
+    out
+}
+
+/// A rounded pane with its name set into the top border.
+pub fn pane<'a>(title: &'a str, glyph: &'a str, accent: Color) -> Block<'a> {
+    Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(MORTAR))
+        .title(Line::from(vec![
+            Span::raw(" "),
+            Span::styled(glyph, Style::new().fg(accent)),
+            Span::raw(" "),
+            Span::styled(title, Style::new().fg(IVORY).add_modifier(Modifier::BOLD)),
+            Span::raw(" "),
+        ]))
+        .style(Style::new().bg(NAVE))
+}
+
+pub fn display_width(ch: char) -> usize {
     if ch == '\t' {
         4
     } else {
@@ -460,541 +486,42 @@ fn display_width(ch: char) -> usize {
     }
 }
 
-/// Cell offset that keeps the character under the cursor fully on screen.
-fn horizontal_scroll(line: &str, cursor_col: usize, viewport_width: usize) -> usize {
-    if viewport_width == 0 {
-        return 0;
-    }
-    let chars: Vec<char> = line.chars().collect();
-    let cursor = cursor_col.min(chars.len());
-    let cursor_width = chars
-        .get(cursor)
-        .map(|&ch| display_width(ch).max(1))
-        .unwrap_or(1)
-        .min(viewport_width);
-    let budget = viewport_width - cursor_width;
-    let mut start = cursor;
-    let mut visible_prefix = 0;
-    while start > 0 {
-        let width = display_width(chars[start - 1]);
-        if visible_prefix + width > budget {
-            break;
-        }
-        start -= 1;
-        visible_prefix += width;
-    }
-    chars[..start].iter().copied().map(display_width).sum()
-}
-
-/// Clip styled Markdown spans by terminal cells, preserving colors and CJK alignment.
-fn visible_line(line: Line<'static>, scroll: usize, width: usize) -> Line<'static> {
-    let mut cell_position = 0;
-    let end = scroll.saturating_add(width);
-    let style = line.style;
-    let mut visible = Vec::new();
-    for span in line.spans {
-        let mut content = String::new();
-        for ch in span.content.chars() {
-            let ch_width = display_width(ch);
-            if ch_width == 0 {
-                if cell_position > scroll && cell_position <= end {
-                    content.push(ch);
-                }
-                continue;
-            }
-            let next = cell_position.saturating_add(ch_width);
-            if next <= scroll || cell_position >= end {
-                cell_position = next;
-                continue;
-            }
-            if cell_position < scroll {
-                content.extend(std::iter::repeat_n(' ', next.min(end) - scroll));
-            } else if next > end || ch == '\t' {
-                content.extend(std::iter::repeat_n(' ', end.min(next) - cell_position));
-            } else {
-                content.push(ch);
-            }
-            cell_position = next;
-        }
-        if !content.is_empty() {
-            visible.push(Span::styled(content, span.style));
-        }
-    }
-    Line::from(visible).style(style)
-}
-
-fn markdown_line(line: &str) -> Line<'static> {
-    if line.starts_with('#') {
-        let level = line.chars().take_while(|c| *c == '#').count();
-        return Line::from(vec![Span::styled(
-            line.to_string(),
-            Style::default()
-                .fg(if level == 1 { GOLD } else { SAPPHIRE })
-                .add_modifier(Modifier::BOLD),
-        )]);
-    }
-    if line.starts_with('>') {
-        return Line::from(Span::styled(
-            line.to_string(),
-            Style::default().fg(AMETHYST),
-        ));
-    }
-    if line.starts_with("- ") || line.starts_with("* ") {
-        return Line::from(Span::styled(line.to_string(), Style::default().fg(EMERALD)));
-    }
-    if line.starts_with("```") {
-        return Line::from(Span::styled(line.to_string(), Style::default().fg(RUBY)));
-    }
-    let mut spans = Vec::new();
-    let mut rest = line;
-    while let Some(start) = rest.find("[[") {
-        if let Some(end) = rest[start + 2..].find("]]") {
-            let end = start + 2 + end + 2;
-            if start > 0 {
-                spans.push(Span::styled(
-                    rest[..start].to_string(),
-                    Style::default().fg(IVORY),
-                ));
-            }
-            spans.push(Span::styled(
-                rest[start..end].to_string(),
-                Style::default().fg(SAPPHIRE).add_modifier(Modifier::BOLD),
-            ));
-            rest = &rest[end..];
-        } else {
-            break;
-        }
-    }
-    spans.push(Span::styled(rest.to_string(), Style::default().fg(IVORY)));
-    Line::from(spans)
-}
-
-fn draw_preview(frame: &mut Frame, area: Rect, app: &App) {
-    frame.render_widget(
-        Block::bordered()
-            .title("  ILLUMINATED PAGE  ")
-            .border_style(Style::default().fg(Color::Rgb(78, 84, 125)))
-            .style(Style::default().bg(PANEL)),
-        area,
-    );
-    if area.width < 5 || area.height < 4 {
-        return;
-    }
-    let mut lines = Vec::new();
-    for line in &app.editor.lines {
-        if let Some(rest) = line.strip_prefix("# ") {
-            lines.push(Line::from(Span::styled(
-                rest.to_string(),
-                Style::default().fg(GOLD).add_modifier(Modifier::BOLD),
-            )));
-        } else if let Some(rest) = line.strip_prefix("## ") {
-            lines.push(Line::from(Span::styled(
-                rest.to_string(),
-                Style::default().fg(SAPPHIRE).add_modifier(Modifier::BOLD),
-            )));
-        } else if let Some(rest) = line.strip_prefix("- ") {
-            lines.push(Line::from(Span::styled(
-                format!("◇  {rest}"),
-                Style::default().fg(EMERALD),
-            )));
-        } else {
-            lines.push(markdown_line(line));
-        }
-    }
-    let inner = Rect::new(
-        area.x + 2,
-        area.y + 2,
-        area.width.saturating_sub(4),
-        area.height.saturating_sub(3),
-    );
-    frame.render_widget(
-        Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: false }),
-        inner,
-    );
-}
-
-fn draw_rose(frame: &mut Frame, area: Rect, app: &App) {
-    if area.height < 10 {
-        draw_compact_rose(frame, area, app);
-        return;
-    }
-    let detail_width = if area.width >= 90 { 29 } else { 0 };
-    let canvas = Rect::new(area.x, area.y, area.width - detail_width, area.height);
-    graph::draw(
-        frame,
-        canvas,
-        &app.vault,
-        app.selected,
-        app.tick,
-        app.ambient_motion(),
-    );
-    if detail_width == 0 {
-        return;
-    }
-    let detail = Rect::new(canvas.right(), area.y, detail_width, area.height);
-    frame.render_widget(
-        Block::bordered()
-            .title("  CHAMBER  ")
-            .border_style(Style::default().fg(Color::Rgb(72, 83, 118)))
-            .style(Style::default().bg(PANEL)),
-        detail,
-    );
-    let Some(note) = app.vault.notes.get(app.selected) else {
-        return;
-    };
-    let x = detail.x + 2;
-    let width = detail.width.saturating_sub(4);
-    let mut y = detail.y + 2;
-    put(frame, x, y, &note.title, GOLD, width);
-    y += 2;
-    put(frame, x, y, &note.path.display().to_string(), MUTED, width);
-    y += 3;
-    put(frame, x, y, "OUTGOING", SAPPHIRE, width);
-    y += 1;
-    for link in note.links.iter().take(5) {
-        if y >= detail.bottom().saturating_sub(6) {
-            break;
-        }
-        put(frame, x, y, &format!("◇ {link}"), IVORY, width);
-        y += 1;
-    }
-    y = (y + 2).min(detail.bottom().saturating_sub(5));
-    put(frame, x, y, "BACKLINKS", EMERALD, width);
-    y += 1;
-    for index in app.vault.backlinks(app.selected).into_iter().take(4) {
-        if y >= detail.bottom().saturating_sub(2) {
-            break;
-        }
-        put(
-            frame,
-            x,
-            y,
-            &format!("◈ {}", app.vault.notes[index].title),
-            IVORY,
-            width,
-        );
-        y += 1;
-    }
-}
-
-fn draw_compact_rose(frame: &mut Frame, area: Rect, app: &App) {
-    frame.render_widget(
-        Block::bordered()
-            .title("  ROSE WINDOW  ")
-            .border_style(Style::default().fg(SAPPHIRE)),
-        area,
-    );
-    let inner = Rect::new(
-        area.x + 1,
-        area.y,
-        area.width.saturating_sub(2),
-        area.height,
-    );
-    let Some(note) = app.vault.notes.get(app.selected) else {
-        center(
-            frame,
-            inner,
-            area.y + 3,
-            "✥  Press n to create a note",
-            GOLD,
-        );
-        return;
-    };
-    center(
-        frame,
-        inner,
-        area.y + 2,
-        &format!("✥  {}", note.title),
-        GOLD,
-    );
-    center(frame, inner, area.y + 3, "╱   ◇   ◆   ◇   ╲", AMETHYST);
-    let outgoing = if note.links.is_empty() {
-        "no outgoing links".to_string()
-    } else {
-        format!(
-            "→ {}",
-            note.links
-                .iter()
-                .take(2)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(" · ")
-        )
-    };
-    center(frame, inner, area.y + 5, &outgoing, IVORY);
-    let backlinks = app.vault.backlinks(app.selected);
-    let incoming = if backlinks.is_empty() {
-        "no backlinks".to_string()
-    } else {
-        format!(
-            "← {}",
-            backlinks
-                .iter()
-                .take(2)
-                .map(|&index| app.vault.notes[index].title.as_str())
-                .collect::<Vec<_>>()
-                .join(" · ")
-        )
-    };
-    center(frame, inner, area.y + 6, &incoming, MUTED);
-    center(
-        frame,
-        inner,
-        area.y + 7,
-        "h/l select  ·  Enter open  ·  Esc",
-        GOLD,
-    );
-}
-
-fn draw_status(frame: &mut Frame, area: Rect, app: &App) {
-    let glow = app.motion && app.flash_until.is_some_and(|until| until > Instant::now());
-    let mode = if app.screen == Screen::Scriptorium {
-        app.editor.mode
-    } else {
-        Mode::Normal
-    };
-    let (name, color) = match mode {
-        Mode::Normal => (" NORMAL ", SAPPHIRE),
-        Mode::Insert => (" INSERT ", EMERALD),
-        Mode::Visual => (" VISUAL ", AMETHYST),
-        Mode::Command => (" COMMAND ", GOLD),
-    };
-    for x in area.x..area.right() {
-        put(
-            frame,
-            x,
-            area.y,
-            "─",
-            if glow { GOLD } else { Color::Rgb(58, 66, 95) },
-            1,
-        );
-    }
-    put_styled(
-        frame,
-        area.x + 1,
-        area.y + 1,
-        name,
-        Style::default()
-            .bg(color)
-            .fg(NIGHT)
-            .add_modifier(Modifier::BOLD),
-        area.width.saturating_sub(2),
-    );
-    let guide = match (app.screen, area.width < 65) {
-        (Screen::Vestibule, true) => "n new  / search  ? help",
-        (Screen::Scriptorium, true) => "Ctrl+S save  ? help",
-        (Screen::RoseWindow, true) => "h/l select  Enter open",
-        (Screen::Vestibule, false) => "n new   / search   r read   g explore   ? help",
-        (Screen::Scriptorium, false) => {
-            "Ctrl+S save   Ctrl+P preview   Ctrl+G graph   Tab sidebar   ? help"
-        }
-        (Screen::RoseWindow, false) => "h/l select   Enter open   / search   Esc return",
-    };
-    let feedback = app
-        .status_until
-        .filter(|until| *until > Instant::now())
-        .map(|_| short_status(&app.status));
-    let guide = if app.screen == Screen::Scriptorium && app.editor.mode == Mode::Command {
-        app.editor.command_text().to_string()
-    } else if let Some(feedback) = feedback {
-        feedback
-    } else {
-        guide.to_string()
-    };
-    let cursor = if app.screen == Screen::Scriptorium {
-        Some(format!("{}:{}", app.editor.row + 1, app.editor.col + 1))
-    } else {
-        None
-    };
-    let guide_width = area
-        .width
-        .saturating_sub(13 + cursor.as_ref().map_or(0, |value| value.len() as u16 + 2));
-    put(
-        frame,
-        area.x + 11,
-        area.y + 1,
-        &guide,
-        if app.editor.mode == Mode::Command {
-            GOLD
-        } else {
-            MUTED
-        },
-        guide_width,
-    );
-    if let Some(cursor) = cursor {
-        let x = area.right().saturating_sub(cursor.len() as u16 + 2);
-        if x > area.x + 20 {
-            put(frame, x, area.y + 1, &cursor, GOLD, area.right() - x);
-        }
-    }
-}
-
-fn draw_overlay(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
-    let width = area.width.saturating_sub(6).min(76);
-    let height = match overlay {
-        Overlay::Search { .. } => 13,
-        Overlay::NewNote { .. } => 7,
-        Overlay::DeleteConfirm => 7,
-        Overlay::Help => 17,
-    }
-    .min(area.height.saturating_sub(2));
-    let pop = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
-    frame.render_widget(Clear, pop);
-    let title = match overlay {
-        Overlay::Search { .. } => "  SEARCH THE VAULT  ",
-        Overlay::NewNote { .. } => "  A NEW LEAF  ",
-        Overlay::DeleteConfirm => "  REMOVE NOTE  ",
-        Overlay::Help => "  KEYSTONE  /  HELP  ",
-    };
-    frame.render_widget(
-        Block::bordered()
-            .title(title)
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(GOLD))
-            .style(Style::default().bg(PANEL)),
-        pop,
-    );
-    let x = pop.x + 2;
-    let width = pop.width.saturating_sub(4);
-    match overlay {
-        Overlay::Search {
-            query,
-            results,
-            selected,
-        } => {
-            put(frame, x, pop.y + 2, &format!("/ {query}▌"), IVORY, width);
-            if pop.y + 4 < pop.bottom() {
-                put(
-                    frame,
-                    x,
-                    pop.y + 4,
-                    &format!("{} matches  ·  title and full text", results.len()),
-                    MUTED,
-                    width,
-                );
-            }
-            let start = selected.saturating_sub(5);
-            for (offset, &index) in results.iter().enumerate().skip(start).take(6) {
-                let yy = pop.y + 6 + (offset - start) as u16;
-                if yy >= pop.bottom().saturating_sub(1) {
-                    break;
-                }
-                let note = &app.vault.notes[index];
-                let name = format!(
-                    "{} {:<24}  {}",
-                    if offset == *selected { "›" } else { " " },
-                    note.title,
-                    note.path.display()
-                );
-                put(
-                    frame,
-                    x,
-                    yy,
-                    &name,
-                    if offset == *selected { EMERALD } else { IVORY },
-                    width,
-                );
-            }
-        }
-        Overlay::NewNote { title } => {
-            put(frame, x, pop.y + 2, "Give this page a title", MUTED, width);
-            put(frame, x, pop.y + 4, &format!("✧  {title}▌"), IVORY, width);
-        }
-        Overlay::DeleteConfirm => {
-            let name = app
-                .vault
-                .notes
-                .get(app.selected)
-                .map(|note| note.title.as_str())
-                .unwrap_or("this note");
-            put(frame, x, pop.y + 2, &format!("Delete {name}?"), RUBY, width);
-            put(
-                frame,
-                x,
-                pop.y + 4,
-                "y / Enter confirm     Esc cancel",
-                MUTED,
-                width,
-            );
-        }
-        Overlay::Help => {
-            let lines = [
-                "VESTIBULE     n new  / search  r read  g explore",
-                "EDITOR         i insert  Esc normal  h j k l move",
-                "               a append  o new line  x delete char",
-                "               dd delete line  v select  u undo",
-                "               gg / G first / last line  0 / $ line ends",
-                "COMMAND        :w save  :q home  :wq save & quit",
-                "               :new  :delete  :graph  :preview",
-                "GLOBAL         Ctrl+S save  Ctrl+N new  Ctrl+G graph",
-                "               Ctrl+P preview  Tab sidebar  ? help",
-                "ROSE WINDOW    h / l select  Enter open  Esc home",
-                "",
-                "Everything is a local Markdown file. Esc closes this panel.",
-            ];
-            for (i, line) in lines.iter().enumerate() {
-                let yy = pop.y + 2 + i as u16;
-                if yy >= pop.bottom().saturating_sub(1) {
-                    break;
-                }
-                put(
-                    frame,
-                    x,
-                    yy,
-                    line,
-                    if i == 11 { GOLD } else { IVORY },
-                    width,
-                );
-            }
-        }
-    }
-}
-
-fn put(frame: &mut Frame, x: u16, y: u16, value: &str, color: Color, max_width: u16) {
-    put_styled(frame, x, y, value, Style::default().fg(color), max_width);
-}
-
-fn put_styled(frame: &mut Frame, x: u16, y: u16, value: &str, style: Style, max_width: u16) {
-    if max_width > 0 {
-        frame
-            .buffer_mut()
-            .set_stringn(x, y, value, usize::from(max_width), style);
-    }
-}
-
-fn center(frame: &mut Frame, area: Rect, y: u16, value: &str, color: Color) {
-    if y >= area.bottom() {
-        return;
-    }
-    let width = UnicodeWidthStr::width(value).min(usize::from(area.width));
-    let x = area.x + (area.width.saturating_sub(width as u16)) / 2;
-    put(frame, x, y, value, color, area.right() - x);
-}
-
-fn tail(value: &str, max_width: usize) -> String {
-    if max_width == 0 {
-        return String::new();
-    }
-    if UnicodeWidthStr::width(value) <= max_width {
+/// Shorten to `max` terminal cells, ending with an ellipsis when cut.
+pub fn truncate(value: &str, max: usize) -> String {
+    if value.width() <= max {
         return value.to_string();
     }
-    let mut suffix = Vec::new();
-    let mut width = 1; // ellipsis
-    for ch in value.chars().rev() {
-        let next = display_width(ch);
-        if width + next > max_width {
+    if max == 0 {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut width = 0;
+    for ch in value.chars() {
+        let w = display_width(ch);
+        if width + w + 1 > max {
             break;
         }
-        suffix.push(ch);
-        width += next;
+        out.push(ch);
+        width += w;
     }
-    suffix.reverse();
-    format!("…{}", suffix.into_iter().collect::<String>())
+    out.push('…');
+    out
+}
+
+pub fn relative_time(when: Option<SystemTime>) -> String {
+    let Some(seconds) = when
+        .and_then(|when| SystemTime::now().duration_since(when).ok())
+        .map(|age| age.as_secs())
+    else {
+        return String::new();
+    };
+    match seconds {
+        0..60 => "now".into(),
+        60..3600 => format!("{}m", seconds / 60),
+        3600..86_400 => format!("{}h", seconds / 3600),
+        86_400..2_592_000 => format!("{}d", seconds / 86_400),
+        _ => format!("{}mo", seconds / 2_592_000),
+    }
 }
 
 fn short_status(status: &str) -> String {
@@ -1017,29 +544,260 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend};
     use std::path::PathBuf;
 
+    fn snapshot(terminal: &Terminal<TestBackend>) -> String {
+        let buffer = terminal.backend().buffer();
+        let area = buffer.area;
+        (0..area.height)
+            .map(|y| {
+                let mut line = String::new();
+                let mut skip = 0;
+                for x in 0..area.width {
+                    if skip > 0 {
+                        skip -= 1;
+                        continue;
+                    }
+                    let symbol = buffer[(x, y)].symbol();
+                    skip = symbol.width().saturating_sub(1);
+                    line.push_str(symbol);
+                }
+                line
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// With `NOTRIUM_DUMP=<dir>`, write every cell (position, colours, symbol)
+    /// so frames can be rendered to images for design review.
+    fn dump(terminal: &Terminal<TestBackend>, name: &str) {
+        let Some(dir) = std::env::var_os("NOTRIUM_DUMP") else {
+            return;
+        };
+        let hex = |color: Color| match color {
+            Color::Rgb(r, g, b) => format!("{r:02x}{g:02x}{b:02x}"),
+            _ => "-".into(),
+        };
+        let buffer = terminal.backend().buffer();
+        let mut out = format!("{} {}\n", buffer.area.width, buffer.area.height);
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                let cell = &buffer[(x, y)];
+                out.push_str(&format!(
+                    "{x}\t{y}\t{}\t{}\t{}\t{}\n",
+                    hex(cell.fg),
+                    hex(cell.bg),
+                    cell.modifier.bits(),
+                    cell.symbol()
+                ));
+            }
+        }
+        std::fs::write(PathBuf::from(dir).join(format!("{name}.cells")), out).unwrap();
+    }
+
+    #[test]
+    fn dump_frames_for_review() {
+        if std::env::var_os("NOTRIUM_DUMP").is_none() {
+            return;
+        }
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
+        let mut app = App::new(Vault::open(root).unwrap(), true);
+        app.anim.clock = 7.4;
+        let centre = app
+            .vault
+            .notes
+            .iter()
+            .position(|note| note.title == "Cloisters")
+            .unwrap();
+        app.editor = crate::editor::Editor::new(&app.vault.notes[centre].body);
+        for (width, height) in [(43, 14), (100, 30), (140, 40), (180, 44)] {
+            for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
+                app.screen = screen;
+                app.selected = centre;
+                app.writing = centre;
+                app.anim.prev_selected = centre;
+                app.preview = width >= 140;
+                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                terminal.draw(|frame| draw(frame, &app)).unwrap();
+                dump(&terminal, &format!("{screen:?}-{width}x{height}"));
+            }
+        }
+        // A short note, so the bay behind the page shows whole, through a
+        // few moments of the boat's stroke.
+        app.screen = Screen::Scriptorium;
+        app.preview = false;
+        app.editor = crate::editor::Editor::new("# Tide\n\nThe bay at dusk.");
+        for clock in [7.4, 9.0, 10.2, 60.0] {
+            app.anim.clock = clock;
+            for (width, height) in [(100, 30), (180, 44)] {
+                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                terminal.draw(|frame| draw(frame, &app)).unwrap();
+                dump(&terminal, &format!("Bay{clock}-{width}x{height}"));
+            }
+        }
+        app.anim.clock = 7.4;
+        app.editor = crate::editor::Editor::new(&app.vault.notes[centre].body);
+        app.selected = centre;
+        app.preview = true;
+        let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        dump(&terminal, "Preview-160x40");
+        // A page with every kind of block, to see how the preview sets them.
+        let saved = app.editor.lines.clone();
+        app.editor = crate::editor::Editor::new(
+            "# Notes on Light\n\nLight in a Gothic church is a building material: the walls are thinned so that glass can carry the weight of colour, and the [[Pointed Arches|pointed arch]] lets the vault rise. Count them with `bays * 2` as you go.\n\n## Three ideas\n\n- Repetition gives the eye a place to rest, even when the list item runs long enough to wrap.\n  - A nested point.\n- [ ] Draw the clerestory\n- [x] Measure the nave\n\n> The light is not on the wall; the wall is in the light.\n\n### 日本語\n\n光は壁を照らすのではなく、壁が光の中にある。ゴシックの聖堂では、石は光を運ぶための骨組みになった。\n\n| Style | Arch | Bays |\n|-------|:----:|-----:|\n| Gothic | pointed | 7 |\n| Romanesque | round | 5 |\n| Baroque | mixed | 3 |\n\n> [!NOTE]\n> Vaults push outward; buttresses push back.\n\n> [!WARNING]\n> Never remove the centring before the keystone is set.\n\nThe thrust grows as $T = \\frac{wL^2}{8h}$ for a span $L$ and rise $h$.\n\n$$\nT = \\frac{w L^2}{8 h}, \\quad \\sum_{i=1}^{n} F_i = 0\n$$\n\n$$\nA = \\begin{pmatrix} \\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta \\end{pmatrix}\n$$\n\n---\n\n```rust\nfn nave(bays: u32) -> u32 { bays * 2 }\n```\n",
+        );
+        let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        dump(&terminal, "PreviewRich-160x40");
+        // Further down, the alerts, the math and the code.
+        app.editor.scroll = app.editor.lines.len().saturating_sub(22);
+        app.editor.row = app.editor.lines.len() - 3;
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        dump(&terminal, "PreviewLower-160x40");
+        app.editor.scroll = 0;
+        app.editor.row = 0;
+        app.editor = crate::editor::Editor::new(&saved.join("\n"));
+        app.preview = false;
+        app.editor.mode = crate::editor::Mode::Insert;
+        app.editor.row = 2;
+        app.editor.col = 20;
+        let now = Instant::now();
+        for (i, col) in (14..20).enumerate() {
+            app.anim.ink.push((
+                2,
+                col,
+                now - std::time::Duration::from_millis(100 * (6 - i as u64)),
+            ));
+        }
+        app.editor.modified = true;
+        app.last_edit = Some(now - std::time::Duration::from_millis(300));
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        dump(&terminal, "Insert-100x30");
+        app.editor.mode = crate::editor::Mode::Normal;
+        app.editor.modified = false;
+        for (name, overlay) in [
+            (
+                "Search",
+                crate::Overlay::Search {
+                    query: "cloister".into(),
+                    results: app.vault.search("cloister"),
+                    selected: 0,
+                },
+            ),
+            ("Help", crate::Overlay::Help),
+            ("Delete", crate::Overlay::DeleteConfirm),
+            (
+                "New",
+                crate::Overlay::NewNote {
+                    title: "Light".into(),
+                },
+            ),
+        ] {
+            app.overlay = Some(overlay);
+            let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+            terminal.draw(|frame| draw(frame, &app)).unwrap();
+            dump(&terminal, &format!("Overlay{name}-100x30"));
+        }
+    }
+
     #[test]
     fn all_three_screens_render_at_the_minimum_and_typical_sizes() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
         let mut app = App::new(Vault::open(root).unwrap(), false);
-        for (width, height) in [(43, 14), (80, 24), (105, 30)] {
-            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-            for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::RoseWindow] {
-                app.screen = screen;
-                terminal.draw(|frame| draw(frame, &app)).unwrap();
-                let buffer = terminal.backend().buffer();
-                let snapshot = (0..height)
-                    .map(|y| {
-                        (0..width)
-                            .map(|x| buffer.cell((x, y)).unwrap().symbol())
-                            .collect::<String>()
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                assert!(snapshot.contains("N O T R I U M"));
-                if std::env::var_os("NOTRIUM_SNAPSHOT").is_some() && width == 80 && height == 24 {
-                    println!("{screen:?}\n{snapshot}\n");
+        for (width, height) in [(43, 14), (80, 24), (105, 30), (160, 45)] {
+            for preview in [false, true] {
+                app.preview = preview;
+                for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
+                    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                    app.screen = screen;
+                    terminal.draw(|frame| draw(frame, &app)).unwrap();
+                    let snapshot = snapshot(&terminal);
+                    assert!(snapshot.contains("NOTRIUM"), "{snapshot}");
+                    if std::env::var_os("NOTRIUM_SNAPSHOT").is_some() && !preview {
+                        println!("{screen:?} {width}x{height}\n{snapshot}\n");
+                    }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn scriptorium_holds_together_at_every_width() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
+        let mut app = App::new(Vault::open(root).unwrap(), false);
+        app.screen = Screen::Scriptorium;
+        app.selected = app
+            .vault
+            .notes
+            .iter()
+            .position(|note| note.title == "Cloisters")
+            .unwrap();
+        app.writing = app.selected;
+        app.editor = crate::editor::Editor::new(&app.vault.notes[app.selected].body);
+        for width in MIN_WIDTH..=200 {
+            for height in [MIN_HEIGHT, 17, 18, 30] {
+                for preview in [false, true] {
+                    app.preview = preview;
+                    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                    terminal.draw(|frame| draw(frame, &app)).unwrap();
+                    let snapshot = snapshot(&terminal);
+                    // The page's name is set into the cornice above it.
+                    let header = header_height(Rect::new(0, 0, width, height));
+                    let body = height - header - 1;
+                    let cornice = snapshot
+                        .lines()
+                        .nth(usize::from(header + u16::from(body >= 18)))
+                        .unwrap();
+                    assert!(
+                        cornice.contains("Cloisters"),
+                        "{width}x{height}\n{snapshot}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn overlays_render_over_every_screen() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
+        let mut app = App::new(Vault::open(root).unwrap(), false);
+        for (width, height) in [(43, 14), (100, 30)] {
+            for overlay in [
+                crate::Overlay::Search {
+                    query: "cloister".into(),
+                    results: app.vault.search("cloister"),
+                    selected: 0,
+                },
+                crate::Overlay::NewNote {
+                    title: "新しい頁".into(),
+                },
+                crate::Overlay::DeleteConfirm,
+                crate::Overlay::Help,
+            ] {
+                app.overlay = Some(overlay);
+                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                terminal.draw(|frame| draw(frame, &app)).unwrap();
+                if std::env::var_os("NOTRIUM_SNAPSHOT").is_some() && width == 100 {
+                    println!("{}\n", snapshot(&terminal));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn animations_render_mid_flight() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
+        let mut app = App::new(Vault::open(root).unwrap(), true);
+        let now = Instant::now();
+        app.anim.screen_at = Some(now);
+        app.anim.select_at = Some(now);
+        app.anim.prev_selected = 1;
+        app.anim.saved_at = Some(now);
+        app.anim.clock = 12.3;
+        for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
+            app.screen = screen;
+            let mut terminal = Terminal::new(TestBackend::new(90, 28)).unwrap();
+            terminal.draw(|frame| draw(frame, &app)).unwrap();
         }
     }
 
@@ -1048,18 +806,25 @@ mod tests {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
         let mut app = App::new(Vault::open(root).unwrap(), false);
         app.screen = Screen::Scriptorium;
-        app.sidebar = false;
         app.editor.lines[0] = format!("{}終", "a".repeat(50));
         app.editor.col = 50;
 
         let mut terminal = Terminal::new(TestBackend::new(43, 14)).unwrap();
         terminal.draw(|frame| draw(frame, &app)).unwrap();
-        assert_eq!(terminal.backend().buffer()[(40, 5)].symbol(), "終");
-        assert_eq!(terminal.backend().cursor_position(), (40, 5).into());
+        let cursor = terminal.backend().cursor_position();
+        assert_eq!(terminal.backend().buffer()[cursor].symbol(), "終");
+        let text_right = cursor.x + 2;
 
         app.editor.col = 0;
         terminal.draw(|frame| draw(frame, &app)).unwrap();
-        assert_eq!(terminal.backend().buffer()[(6, 5)].symbol(), "a");
-        assert_eq!(terminal.backend().cursor_position(), (6, 5).into());
+        let start = terminal.backend().cursor_position();
+        assert_eq!(start.y, cursor.y);
+        assert_eq!(terminal.backend().buffer()[start].symbol(), "a");
+        // The whole line scrolls back; the visible text spans the same pane.
+        assert!(text_right > start.x + 30);
+        assert_eq!(
+            terminal.backend().buffer()[(text_right - 1, start.y)].symbol(),
+            "a"
+        );
     }
 }

@@ -1,6 +1,11 @@
-//! A small, character-indexed Vim-style editor for the note body.
+//! A small, character-indexed Vim-style editor for the note body. In
+//! Insert mode it keeps Markdown lists going as they are typed, see
+//! [`list`].
+
+mod list;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use list::Mark;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Mode {
@@ -20,9 +25,15 @@ pub enum EditorAction {
     Graph,
     Home,
     TogglePreview,
-    ToggleSidebar,
     NewNote,
     DeleteNote,
+    /// Text for the clipboard, and what it is, for the status line.
+    Copy {
+        text: String,
+        what: String,
+    },
+    /// Something to tell the writer on the status line.
+    Notice(String),
 }
 
 #[derive(Clone)]
@@ -98,7 +109,6 @@ impl Editor {
                 KeyCode::Char('g') => Some(EditorAction::Graph),
                 KeyCode::Char('o') => Some(EditorAction::Home),
                 KeyCode::Char('p') => Some(EditorAction::TogglePreview),
-                KeyCode::Char('b') => Some(EditorAction::ToggleSidebar),
                 KeyCode::Char('n') => Some(EditorAction::NewNote),
                 _ => None,
             };
@@ -134,6 +144,15 @@ impl Editor {
             self.delete_selection();
             return None;
         }
+        if visual && key.code == KeyCode::Char('y') {
+            let text = self.selected_text();
+            self.mode = Mode::Normal;
+            self.visual_anchor = None;
+            return text.map(|text| EditorAction::Copy {
+                text,
+                what: "the selection".into(),
+            });
+        }
 
         if !visual {
             match (self.pending.take(), key.code) {
@@ -146,6 +165,13 @@ impl Editor {
                     self.delete_line();
                     return None;
                 }
+                (Some('y'), KeyCode::Char('y')) => {
+                    return Some(EditorAction::Copy {
+                        text: self.lines[self.row].clone(),
+                        what: "the line".into(),
+                    });
+                }
+                (Some('y'), KeyCode::Char('c')) => return Some(self.copy_code()),
                 _ => {}
             }
         }
@@ -171,6 +197,7 @@ impl Editor {
             }
             KeyCode::Char('g') if !visual => self.pending = Some('g'),
             KeyCode::Char('d') if !visual => self.pending = Some('d'),
+            KeyCode::Char('y') if !visual => self.pending = Some('y'),
             KeyCode::Char('i') if !visual => self.enter_insert(),
             KeyCode::Char('a') if !visual => {
                 self.col = (self.col + 1).min(char_len(&self.lines[self.row]));
@@ -178,17 +205,21 @@ impl Editor {
             }
             KeyCode::Char('o') if !visual => {
                 self.checkpoint();
-                self.lines.insert(self.row + 1, String::new());
+                let opening = self.opening(self.row, true);
+                self.col = opening.len();
+                self.lines.insert(self.row + 1, opening);
                 self.row += 1;
-                self.col = 0;
                 self.modified = true;
+                self.renumber_after(self.row);
                 self.enter_insert_after_change();
             }
             KeyCode::Char('O') if !visual => {
                 self.checkpoint();
-                self.lines.insert(self.row, String::new());
-                self.col = 0;
+                let opening = self.opening(self.row, false);
+                self.col = opening.len();
+                self.lines.insert(self.row, opening);
                 self.modified = true;
+                self.renumber_after(self.row);
                 self.enter_insert_after_change();
             }
             KeyCode::Char('x') if !visual => self.delete_current_char(),
@@ -227,10 +258,31 @@ impl Editor {
             }
             KeyCode::Home => self.col = 0,
             KeyCode::End => self.col = char_len(&self.lines[self.row]),
-            KeyCode::Backspace => self.backspace(),
+            KeyCode::Backspace => {
+                if !self.backspace_mark() {
+                    self.backspace();
+                }
+            }
             KeyCode::Delete => self.delete_in_insert(),
-            KeyCode::Enter => self.insert_newline(),
-            KeyCode::Tab => self.insert_text("    "),
+            // Shift or Alt with Enter breaks the line and nothing more.
+            KeyCode::Enter
+                if key
+                    .modifiers
+                    .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) =>
+            {
+                self.insert_newline();
+            }
+            KeyCode::Enter => self.enter(),
+            KeyCode::Tab => {
+                if list::in_code(&self.lines, self.row) || !self.shift_item(true) {
+                    self.insert_text("    ");
+                }
+            }
+            KeyCode::BackTab => {
+                if !list::in_code(&self.lines, self.row) {
+                    self.shift_item(false);
+                }
+            }
             KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::ALT) => {
                 self.insert_text(&ch.to_string());
             }
@@ -274,7 +326,6 @@ impl Editor {
                     "graph" | "g" => Some(EditorAction::Graph),
                     "home" => Some(EditorAction::Home),
                     "preview" => Some(EditorAction::TogglePreview),
-                    "sidebar" => Some(EditorAction::ToggleSidebar),
                     "new" => Some(EditorAction::NewNote),
                     "delete" | "rm" => Some(EditorAction::DeleteNote),
                     _ => None,
@@ -345,6 +396,292 @@ impl Editor {
         self.lines.insert(self.row, tail);
         self.col = 0;
         self.modified = true;
+    }
+
+    /// Enter in Insert mode, as a Markdown editor does it. On a list item
+    /// the next line begins with a marker of its own: the next number, an
+    /// empty task box, the same quote. Enter on an item with nothing in it
+    /// ends the list instead, or steps a nested item out one level; on an
+    /// empty quote line it leaves the quote. Other lines keep their indent,
+    /// and inside a code block only the indent carries on.
+    fn enter(&mut self) {
+        let code = list::in_code(&self.lines, self.row);
+        let line = &self.lines[self.row];
+        let lead = list::lead(line);
+        let listed = !code && (lead.mark.is_some() || !lead.quote.is_empty());
+        let reach = if code {
+            list::leading_space(line).len()
+        } else {
+            lead.len
+        };
+        let empty = listed && self.col >= lead.len && line[lead.len..].trim().is_empty();
+        self.checkpoint_insert();
+        if empty {
+            self.end_item(&lead);
+            return;
+        }
+        let opening = if self.col >= reach {
+            self.opening(self.row, true)
+        } else {
+            String::new()
+        };
+        let byte = byte_index(&self.lines[self.row], self.col);
+        let mut tail = self.lines[self.row].split_off(byte);
+        if listed && !opening.is_empty() {
+            tail = tail.trim_start_matches([' ', '\t']).to_owned();
+        }
+        self.row += 1;
+        self.col = opening.len();
+        self.lines.insert(self.row, opening + &tail);
+        self.modified = true;
+        if listed {
+            self.renumber_after(self.row);
+        }
+    }
+
+    /// What a new line beside `row` begins with: its quote and indent, and
+    /// on a list item a fresh marker, numbered on from it if the new line
+    /// comes `after`, the same number if before. Inside a code block, only
+    /// the indent.
+    fn opening(&self, row: usize, after: bool) -> String {
+        let line = &self.lines[row];
+        if list::in_code(&self.lines, row) {
+            return list::leading_space(line).to_owned();
+        }
+        let lead = list::lead(line);
+        let mut opening = lead.quote + &lead.indent;
+        if let Some(mark) = lead.mark {
+            opening += &if after { mark.next() } else { mark }.text();
+            if !lead.task.is_empty() {
+                opening += "[ ] ";
+            }
+        }
+        opening
+    }
+
+    /// Enter on a list item with nothing in it, or on an empty quote line.
+    fn end_item(&mut self, lead: &list::Lead) {
+        if lead.mark.is_some() && !lead.indent.is_empty() && self.shift_item(false) {
+            return;
+        }
+        self.lines[self.row] = if lead.mark.is_some() {
+            lead.quote.clone()
+        } else {
+            list::unquote(&lead.quote)
+        };
+        self.col = self.lines[self.row].len();
+        self.modified = true;
+    }
+
+    /// Backspace right after a list marker or a quote mark: takes off the
+    /// task box, steps a nested item out one level, or removes the marker
+    /// (or one level of quote) whole. False anywhere else.
+    fn backspace_mark(&mut self) -> bool {
+        let lead = list::lead(&self.lines[self.row]);
+        if self.col != lead.len || lead.len == 0 || list::in_code(&self.lines, self.row) {
+            return false;
+        }
+        if lead.mark.is_none() {
+            if lead.quote.is_empty() || !lead.indent.is_empty() {
+                return false;
+            }
+            self.checkpoint_insert();
+            let kept = list::unquote(&lead.quote);
+            self.col = kept.len();
+            self.lines[self.row].replace_range(..lead.len, &kept);
+        } else if !lead.task.is_empty() {
+            self.checkpoint_insert();
+            self.lines[self.row].replace_range(lead.mark_end()..lead.len, "");
+            self.col = lead.mark_end();
+        } else if !lead.indent.is_empty() {
+            return self.shift_item(false);
+        } else {
+            self.checkpoint_insert();
+            self.lines[self.row].replace_range(..lead.len, &lead.quote);
+            self.col = lead.quote.len();
+        }
+        self.modified = true;
+        true
+    }
+
+    /// Moves the list item on the cursor's line one level in, under the item
+    /// above and lined up with its text, or one level out, beside the item
+    /// it sat under. Numbers in the lists on either side follow. False, and
+    /// nothing changed, off a list item or with nowhere to go.
+    fn shift_item(&mut self, deeper: bool) -> bool {
+        let lead = list::lead(&self.lines[self.row]);
+        let Some(mark) = lead.mark else {
+            return false;
+        };
+        if list::in_code(&self.lines, self.row) || (!deeper && lead.indent.is_empty()) {
+            return false;
+        }
+        let level = lead.level();
+        let (indent, new_mark, before) = if deeper {
+            // The item above at this level takes it in.
+            let parent = list::items_above(&self.lines, self.row, &lead.quote)
+                .take_while(|(_, above)| above.level() >= level)
+                .find(|(_, above)| above.level() == level);
+            let step = parent
+                .as_ref()
+                .and_then(|(_, above)| above.mark)
+                .unwrap_or(mark)
+                .text()
+                .len();
+            let indent = if lead.indent.contains('\t') {
+                format!("{}\t", lead.indent)
+            } else {
+                format!("{}{}", lead.indent, " ".repeat(step))
+            };
+            // Numbered on from an earlier item at the new level, or from one.
+            let deep = list::width(&indent);
+            let sibling = list::items_above(&self.lines, self.row, &lead.quote)
+                .take_while(|(_, above)| above.level() >= deep)
+                .find(|(_, above)| above.level() == deep)
+                .and_then(|(_, above)| above.mark);
+            let new_mark = match (sibling, mark) {
+                (Some(above), _) => above.next(),
+                (None, Mark::Number(_, delimiter)) => Mark::Number(1, delimiter),
+                (None, bullet) => bullet,
+            };
+            (indent, new_mark, parent.map(|(row, _)| row))
+        } else {
+            // Out beside the item it sat under, marked as that item's lists are.
+            match list::items_above(&self.lines, self.row, &lead.quote)
+                .find(|(_, above)| above.level() < level)
+            {
+                Some((_, parent)) => (
+                    parent.indent.clone(),
+                    parent.mark.map_or(mark, Mark::next),
+                    None,
+                ),
+                None => (String::new(), mark, None),
+            }
+        };
+        self.checkpoint_insert();
+        self.remark(self.row, &lead, &indent, new_mark);
+        self.modified = true;
+        if deeper {
+            if let Some(parent) = before {
+                self.renumber_after(parent);
+            }
+        } else {
+            self.restart_below(self.row, level);
+        }
+        self.renumber_after(self.row);
+        true
+    }
+
+    /// Rewrites the marker of the list item on `row`, which begins as
+    /// `lead`, keeping the cursor on the same character.
+    fn remark(&mut self, row: usize, lead: &list::Lead, indent: &str, mark: Mark) {
+        let old = lead.mark_end();
+        let head = format!("{}{indent}{}", lead.quote, mark.text());
+        let new = head.len();
+        self.lines[row].replace_range(..old, &head);
+        if row == self.row {
+            self.col = if self.col >= old {
+                self.col - old + new
+            } else {
+                self.col.min(new)
+            };
+        }
+    }
+
+    /// Numbers the items after `row` in its list on from it, as far as the
+    /// list goes. Does nothing unless `row` is a numbered item.
+    fn renumber_after(&mut self, row: usize) {
+        let lead = list::lead(&self.lines[row]);
+        let Some(Mark::Number(mut n, delimiter)) = lead.mark else {
+            return;
+        };
+        let level = lead.level();
+        for i in row + 1..self.lines.len() {
+            if self.lines[i].trim().is_empty() {
+                continue;
+            }
+            let next = list::lead(&self.lines[i]);
+            if next.quote != lead.quote {
+                break;
+            }
+            match next.mark {
+                _ if next.level() > level => continue,
+                Some(Mark::Number(m, d)) if next.level() == level && d == delimiter => {
+                    n += 1;
+                    if m != n {
+                        let indent = next.indent.clone();
+                        self.remark(i, &next, &indent, Mark::Number(n, d));
+                    }
+                }
+                _ => break,
+            }
+        }
+    }
+
+    /// After the item on `row` stepped out from `level`, the items that
+    /// stood after it at that level are now its own: their numbers start
+    /// again from one.
+    fn restart_below(&mut self, row: usize, level: usize) {
+        let quote = list::lead(&self.lines[row]).quote;
+        for i in row + 1..self.lines.len() {
+            if self.lines[i].trim().is_empty() {
+                continue;
+            }
+            let next = list::lead(&self.lines[i]);
+            if next.quote != quote || next.level() < level {
+                return;
+            }
+            if next.level() == level {
+                if let Some(Mark::Number(_, delimiter)) = next.mark {
+                    let indent = next.indent.clone();
+                    self.remark(i, &next, &indent, Mark::Number(1, delimiter));
+                    self.renumber_after(i);
+                }
+                return;
+            }
+        }
+    }
+
+    /// `yc`: the code block the cursor is in, or the nearest one, for the
+    /// clipboard.
+    fn copy_code(&self) -> EditorAction {
+        let Some((open, close)) = code_block(&self.lines, self.row) else {
+            return EditorAction::Notice("No code block to copy".into());
+        };
+        let code = &self.lines[open + 1..close.min(self.lines.len())];
+        let language = fence_info(&self.lines[open]);
+        let count = code.len();
+        EditorAction::Copy {
+            text: code.join("\n"),
+            what: format!(
+                "{count} line{} of {}",
+                if count == 1 { "" } else { "s" },
+                if language.is_empty() {
+                    "code"
+                } else {
+                    language
+                }
+            ),
+        }
+    }
+
+    /// The text of the visual selection, both ends included.
+    fn selected_text(&self) -> Option<String> {
+        let ((start_row, start_col), (end_row, end_col)) = self.selection()?;
+        let take = |row: usize, from: usize, to: Option<usize>| -> String {
+            let chars = self.lines[row].chars().skip(from);
+            match to {
+                Some(to) => chars.take((to + 1).saturating_sub(from)).collect(),
+                None => chars.collect(),
+            }
+        };
+        if start_row == end_row {
+            return Some(take(start_row, start_col, Some(end_col)));
+        }
+        let mut parts = vec![take(start_row, start_col, None)];
+        parts.extend(self.lines[start_row + 1..end_row].iter().cloned());
+        parts.push(take(end_row, 0, Some(end_col)));
+        Some(parts.join("\n"))
     }
 
     fn backspace(&mut self) {
@@ -467,6 +804,38 @@ impl Editor {
     }
 }
 
+/// The info string of a fence line: `rust` in ```` ```rust ````.
+fn fence_info(line: &str) -> &str {
+    line.trim_start().trim_start_matches('`').trim()
+}
+
+/// The fenced code block `yc` copies from `row`: the one it is in, else the
+/// next one below, else the last one above. Gives its fence rows, the
+/// closing one past the end if the block is never closed. Math blocks are
+/// left out: the preview sets them as math.
+pub fn code_block(lines: &[String], row: usize) -> Option<(usize, usize)> {
+    let mut blocks = Vec::new();
+    let mut open: Option<usize> = None;
+    for (i, line) in lines.iter().enumerate() {
+        if line.trim_start().starts_with("```") {
+            match open.take() {
+                None => open = Some(i),
+                Some(start) => blocks.push((start, i)),
+            }
+        }
+    }
+    if let Some(start) = open {
+        blocks.push((start, lines.len()));
+    }
+    blocks.retain(|&(start, _)| fence_info(&lines[start]) != "math");
+    blocks
+        .iter()
+        .find(|&&(start, end)| start <= row && row <= end)
+        .or_else(|| blocks.iter().find(|&&(start, _)| start > row))
+        .or_else(|| blocks.last())
+        .copied()
+}
+
 fn char_len(s: &str) -> usize {
     s.chars().count()
 }
@@ -547,6 +916,195 @@ mod tests {
             editor.handle_key(code(KeyCode::Enter)),
             Some(EditorAction::SaveQuit)
         );
+    }
+
+    /// An editor on `body` in Insert mode, the cursor at the end of `row`.
+    fn typing(body: &str, row: usize) -> Editor {
+        let mut editor = Editor::new(body);
+        editor.row = row;
+        editor.col = char_len(&editor.lines[row]);
+        editor.mode = Mode::Insert;
+        editor
+    }
+
+    /// Types `text`: a newline is Enter, a tab is Tab, a backspace is
+    /// Backspace.
+    fn type_in(editor: &mut Editor, text: &str) {
+        for ch in text.chars() {
+            editor.handle_key(match ch {
+                '\n' => code(KeyCode::Enter),
+                '\t' => code(KeyCode::Tab),
+                '\u{8}' => code(KeyCode::Backspace),
+                ch => key(ch),
+            });
+        }
+    }
+
+    #[test]
+    fn enter_carries_a_list_on_and_ends_it_on_an_empty_item() {
+        let mut editor = typing("- hoge", 0);
+        type_in(&mut editor, "\nfuga");
+        assert_eq!(editor.body(), "- hoge\n- fuga");
+        type_in(&mut editor, "\n");
+        assert_eq!(
+            (editor.body().as_str(), editor.col),
+            ("- hoge\n- fuga\n- ", 2)
+        );
+        // Enter again on the empty item ends the list.
+        type_in(&mut editor, "\n");
+        assert_eq!(
+            (editor.body().as_str(), editor.col),
+            ("- hoge\n- fuga\n", 0)
+        );
+        // The whole step is one undo.
+        editor.handle_key(code(KeyCode::Esc));
+        editor.handle_key(key('u'));
+        assert_eq!(editor.body(), "- hoge");
+
+        let cases = [
+            // body, row, col (None: end of line), keys, result
+            ("1. a\n2. b", 0, None, "\n", "1. a\n2. \n3. b"),
+            ("9) nine", 0, None, "\nten", "9) nine\n10) ten"),
+            ("- [x] done", 0, None, "\n", "- [x] done\n- [ ] "),
+            ("* star", 0, None, "\n", "* star\n* "),
+            ("> said", 0, None, "\n\n", "> said\n"),
+            ("> > - deep", 0, None, "\n", "> > - deep\n> > - "),
+            ("- hoge", 0, Some(4), "\n", "- ho\n- ge"),
+            ("- hoge", 0, Some(0), "\n", "\n- hoge"),
+            ("  text", 0, None, "\n", "  text\n  "),
+            ("```\n- in code", 1, None, "\n", "```\n- in code\n"),
+            ("---", 0, None, "\n", "---\n"),
+        ];
+        for (body, row, col, keys, result) in cases {
+            let mut editor = typing(body, row);
+            if let Some(col) = col {
+                editor.col = col;
+            }
+            type_in(&mut editor, keys);
+            assert_eq!(editor.body(), result, "{body:?} + {keys:?}");
+        }
+
+        // Shift+Enter only breaks the line.
+        let mut editor = typing("- a", 0);
+        editor.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
+        assert_eq!(editor.body(), "- a\n");
+    }
+
+    #[test]
+    fn nested_items_step_in_and_out() {
+        let shift_tab = KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT);
+
+        // Tab takes the item under the one above, lined up with its text;
+        // Shift+Tab brings it back. The cursor stays on its character.
+        let mut editor = typing("- a\n- b", 1);
+        type_in(&mut editor, "\t");
+        assert_eq!((editor.body().as_str(), editor.col), ("- a\n  - b", 5));
+        editor.handle_key(shift_tab);
+        assert_eq!((editor.body().as_str(), editor.col), ("- a\n- b", 3));
+
+        // Enter on an empty nested item steps out a level first.
+        let mut editor = typing("- a\n  - b", 1);
+        type_in(&mut editor, "\n");
+        assert_eq!(editor.body(), "- a\n  - b\n  - ");
+        type_in(&mut editor, "\n");
+        assert_eq!(editor.body(), "- a\n  - b\n- ");
+        type_in(&mut editor, "\n");
+        assert_eq!(editor.body(), "- a\n  - b\n");
+
+        // Numbers follow: a new sublist starts at one, the rest close up.
+        let mut editor = typing("1. a\n2. b\n3. c", 1);
+        type_in(&mut editor, "\t");
+        assert_eq!(editor.body(), "1. a\n   1. b\n2. c");
+        // Stepping out takes the parent's next number, and the items that
+        // followed at the old level become its own, from one.
+        let mut editor = typing("1. a\n   1. b\n   2. c\n   3. d", 2);
+        editor.handle_key(shift_tab);
+        assert_eq!(editor.body(), "1. a\n   1. b\n2. c\n   1. d");
+
+        // Tab off a list still indents the text.
+        let mut editor = typing("plain", 0);
+        type_in(&mut editor, "\t");
+        assert_eq!(editor.body(), "plain    ");
+    }
+
+    #[test]
+    fn backspace_takes_a_marker_off_whole() {
+        let cases = [
+            ("- [ ] ", "- "),
+            ("- ", ""),
+            ("  - ", "- "),
+            ("> ", ""),
+            ("> - ", "> "),
+            ("12. ", ""),
+            ("-", ""),
+        ];
+        for (body, result) in cases {
+            let mut editor = typing(body, 0);
+            type_in(&mut editor, "\u{8}");
+            assert_eq!(editor.body(), result, "{body:?}");
+        }
+        // Just after the marker of an item with text: the marker goes.
+        let mut editor = typing("- hoge", 0);
+        editor.col = 2;
+        type_in(&mut editor, "\u{8}");
+        assert_eq!((editor.body().as_str(), editor.col), ("hoge", 0));
+    }
+
+    #[test]
+    fn opening_a_line_continues_the_list() {
+        let mut editor = Editor::new("1. a\n2. b");
+        editor.handle_key(key('o'));
+        assert_eq!(editor.mode, Mode::Insert);
+        assert_eq!((editor.body().as_str(), editor.col), ("1. a\n2. \n3. b", 3));
+        let mut editor = Editor::new("- a");
+        editor.handle_key(key('O'));
+        assert_eq!((editor.body().as_str(), editor.row), ("- \n- a", 0));
+    }
+
+    #[test]
+    fn yanks_go_to_the_clipboard() {
+        let body = "intro\n```rust\nfn main() {}\nlet x = 1;\n```\n```math\nx^2\n```";
+        let mut editor = Editor::new(body);
+        // From above the block, `yc` takes the next one down, without fences.
+        editor.handle_key(key('y'));
+        assert_eq!(
+            editor.handle_key(key('c')),
+            Some(EditorAction::Copy {
+                text: "fn main() {}\nlet x = 1;".into(),
+                what: "2 lines of rust".into(),
+            })
+        );
+        // Below the last code block, the math block is passed over for it.
+        editor.handle_key(key('G'));
+        editor.handle_key(key('y'));
+        assert!(matches!(
+            editor.handle_key(key('c')),
+            Some(EditorAction::Copy { what, .. }) if what == "2 lines of rust"
+        ));
+        assert_eq!(
+            Editor::new("no code").handle_key(key('y')).or_else(|| {
+                let mut editor = Editor::new("no code");
+                editor.handle_key(key('y'));
+                editor.handle_key(key('c'))
+            }),
+            Some(EditorAction::Notice("No code block to copy".into()))
+        );
+        // `yy` the line, `v…y` the selection.
+        let mut editor = Editor::new("alpha\nbeta");
+        editor.handle_key(key('y'));
+        assert!(matches!(
+            editor.handle_key(key('y')),
+            Some(EditorAction::Copy { text, .. }) if text == "alpha"
+        ));
+        editor.handle_key(key('l'));
+        editor.handle_key(key('v'));
+        editor.handle_key(key('j'));
+        assert!(matches!(
+            editor.handle_key(key('y')),
+            Some(EditorAction::Copy { text, .. }) if text == "lpha\nbe"
+        ));
+        assert_eq!(editor.mode, Mode::Normal);
+        assert_eq!(editor.body(), "alpha\nbeta");
     }
 
     #[test]

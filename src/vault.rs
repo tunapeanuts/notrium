@@ -5,6 +5,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
 
@@ -15,12 +16,78 @@ pub struct Note {
     pub title: String,
     pub body: String,
     pub links: Vec<String>,
+    /// Last time the file changed on disk, when the filesystem reports it.
+    pub modified: Option<SystemTime>,
+}
+
+impl Note {
+    /// The top-level folder that holds this note, if it is not at the vault root.
+    pub fn collection(&self) -> Option<String> {
+        let mut parts = self.path.components();
+        let first = parts.next()?;
+        parts
+            .next()
+            .is_some()
+            .then(|| first.as_os_str().to_string_lossy().into_owned())
+    }
+
+    pub fn words(&self) -> usize {
+        word_count(&self.body)
+    }
+}
+
+/// Words for Latin text, plus one per CJK character so Japanese prose counts sensibly.
+pub fn word_count(text: &str) -> usize {
+    let mut count = 0;
+    let mut in_word = false;
+    for character in text.chars() {
+        if is_cjk(character) {
+            count += 1;
+            in_word = false;
+        } else if character.is_alphanumeric() {
+            if !in_word {
+                count += 1;
+            }
+            in_word = true;
+        } else {
+            in_word = false;
+        }
+    }
+    count
+}
+
+fn is_cjk(character: char) -> bool {
+    matches!(character as u32,
+        0x3040..=0x30ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xf900..=0xfaff | 0xac00..=0xd7af)
+}
+
+/// A folder offered on the home screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Folder {
+    /// Every note in the vault.
+    All,
+    /// A top-level folder, by name.
+    Named(String),
+    /// The notes at the top of the vault, in no folder.
+    Unfiled,
+}
+
+impl Folder {
+    pub fn label(&self) -> &str {
+        match self {
+            Folder::All => "All notes",
+            Folder::Named(name) => name,
+            Folder::Unfiled => "Unfiled",
+        }
+    }
 }
 
 #[derive(Debug)]
 pub struct Vault {
     pub root: PathBuf,
     pub notes: Vec<Note>,
+    /// Changes when a note is added, removed, or its WikiLinks change.
+    pub link_revision: u64,
 }
 
 impl Vault {
@@ -30,7 +97,66 @@ impl Vault {
         let mut notes = Vec::new();
         scan_directory(&root, &root, &mut notes)?;
         notes.sort_by(|a, b| a.path.cmp(&b.path));
-        Ok(Self { root, notes })
+        Ok(Self {
+            root,
+            notes,
+            link_revision: 0,
+        })
+    }
+
+    /// Top-level folders and how many notes each holds, sorted by name.
+    pub fn collections(&self) -> Vec<(String, usize)> {
+        let mut counts = std::collections::BTreeMap::new();
+        for note in &self.notes {
+            if let Some(name) = note.collection() {
+                *counts.entry(name).or_insert(0) += 1;
+            }
+        }
+        counts.into_iter().collect()
+    }
+
+    /// The folders the home screen offers, with how many notes each holds:
+    /// every note, each top-level folder, then the unfiled notes if any.
+    pub fn folders(&self) -> Vec<(Folder, usize)> {
+        let mut folders = vec![(Folder::All, self.notes.len())];
+        folders.extend(
+            self.collections()
+                .into_iter()
+                .map(|(name, count)| (Folder::Named(name), count)),
+        );
+        let unfiled = self
+            .notes
+            .iter()
+            .filter(|note| note.collection().is_none())
+            .count();
+        if unfiled > 0 && unfiled < self.notes.len() {
+            folders.push((Folder::Unfiled, unfiled));
+        }
+        folders
+    }
+
+    /// The notes in `folder`, most recently modified first.
+    pub fn notes_in(&self, folder: &Folder) -> Vec<usize> {
+        self.recent()
+            .into_iter()
+            .filter(|&index| match folder {
+                Folder::All => true,
+                Folder::Named(name) => self.notes[index].collection().as_deref() == Some(name),
+                Folder::Unfiled => self.notes[index].collection().is_none(),
+            })
+            .collect()
+    }
+
+    /// Note indices, most recently modified first.
+    pub fn recent(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.notes.len()).collect();
+        order.sort_by(|&a, &b| {
+            self.notes[b]
+                .modified
+                .cmp(&self.notes[a].modified)
+                .then(a.cmp(&b))
+        });
+        order
     }
 
     /// Creates a note at the vault root and returns its index in `notes`.
@@ -75,7 +201,9 @@ impl Vault {
                 title: name,
                 body,
                 links: Vec::new(),
+                modified: Some(SystemTime::now()),
             });
+            self.link_revision = self.link_revision.wrapping_add(1);
             return Ok(self.notes.len() - 1);
         }
     }
@@ -112,9 +240,14 @@ impl Vault {
             return Err(error);
         }
 
+        let links = wiki_links(&body);
         let note = &mut self.notes[index];
-        note.links = wiki_links(&body);
+        if note.links != links {
+            self.link_revision = self.link_revision.wrapping_add(1);
+        }
+        note.links = links;
         note.body = body;
+        note.modified = Some(SystemTime::now());
         Ok(())
     }
 
@@ -123,6 +256,7 @@ impl Vault {
         let path = self.checked_path(&note.path)?;
         fs::remove_file(path)?;
         self.notes.remove(index);
+        self.link_revision = self.link_revision.wrapping_add(1);
         Ok(())
     }
 
@@ -276,11 +410,13 @@ fn scan_directory(root: &Path, directory: &Path, notes: &mut Vec<Note>) -> io::R
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let body = fs::read_to_string(&path)?;
+            let modified = entry.metadata().ok().and_then(|meta| meta.modified().ok());
             notes.push(Note {
                 path: relative.to_path_buf(),
                 title,
                 links: wiki_links(&body),
                 body,
+                modified,
             });
         }
     }
@@ -340,6 +476,12 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn counts_latin_words_and_cjk_characters() {
+        assert_eq!(word_count("A nave, and arch."), 4);
+        assert_eq!(word_count("余白は空白 not empty"), 7);
     }
 
     #[test]
