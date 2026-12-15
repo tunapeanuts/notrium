@@ -8,14 +8,60 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
+/// Keep ordinary notes hot while bounding Vault's copy of large collections.
+const BODY_CACHE_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Clone, Debug)]
+struct BodyFilter([u64; 32]);
+
+impl BodyFilter {
+    fn from_text(text: &str) -> Self {
+        let mut bits = [0; 32];
+        let lower = text.to_lowercase();
+        for width in 1..=3 {
+            for gram in lower.as_bytes().windows(width) {
+                for bit in filter_bits(gram) {
+                    bits[bit / 64] |= 1 << (bit % 64);
+                }
+            }
+        }
+        Self(bits)
+    }
+
+    fn might_contain(&self, query: &str) -> bool {
+        let bytes = query.as_bytes();
+        if bytes.is_empty() {
+            return true;
+        }
+        bytes.windows(bytes.len().min(3)).all(|gram| {
+            filter_bits(gram)
+                .into_iter()
+                .all(|bit| self.0[bit / 64] & (1 << (bit % 64)) != 0)
+        })
+    }
+}
+
+fn filter_bits(bytes: &[u8]) -> [usize; 2] {
+    let mut a = 0x811c9dc5_u64;
+    let mut b = 0x9e3779b97f4a7c15_u64;
+    for byte in bytes {
+        a = (a ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
+        b = (b ^ u64::from(*byte)).wrapping_mul(0xbf58476d1ce4e5b9);
+    }
+    [(a as usize) % 2048, (b as usize) % 2048]
+}
 
 #[derive(Clone, Debug)]
 pub struct Note {
     /// Path relative to the vault root, including the `.md` extension.
     pub path: PathBuf,
     pub title: String,
-    pub body: String,
+    /// Some small bodies are kept hot; larger collections are read when needed.
+    pub body: Option<String>,
     pub links: Vec<String>,
+    search_filter: Option<BodyFilter>,
+    words: usize,
+    pub excerpt: Option<String>,
     /// Last time the file changed on disk, when the filesystem reports it.
     pub modified: Option<SystemTime>,
 }
@@ -32,7 +78,7 @@ impl Note {
     }
 
     pub fn words(&self) -> usize {
-        word_count(&self.body)
+        self.words
     }
 }
 
@@ -88,6 +134,7 @@ pub struct Vault {
     pub notes: Vec<Note>,
     /// Changes when a note is added, removed, or its WikiLinks change.
     pub link_revision: u64,
+    cached_body_bytes: usize,
 }
 
 impl Vault {
@@ -95,13 +142,29 @@ impl Vault {
         fs::create_dir_all(&root)?;
         let root = fs::canonicalize(root)?;
         let mut notes = Vec::new();
-        scan_directory(&root, &root, &mut notes)?;
+        let mut cached_body_bytes = 0;
+        scan_directory(&root, &root, &mut notes, &mut cached_body_bytes)?;
         notes.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(Self {
             root,
             notes,
             link_revision: 0,
+            cached_body_bytes,
         })
+    }
+
+    /// Read a note without keeping an extra permanent copy of a large body.
+    pub fn read_body(&self, index: usize) -> io::Result<String> {
+        let note = self.notes.get(index).ok_or_else(invalid_note_index)?;
+        if let Some(body) = &note.body {
+            return Ok(body.clone());
+        }
+        fs::read_to_string(self.checked_path(&note.path)?)
+    }
+
+    #[cfg(test)]
+    pub fn cached_body_bytes(&self) -> usize {
+        self.cached_body_bytes
     }
 
     /// Top-level folders and how many notes each holds, sorted by name.
@@ -196,13 +259,21 @@ impl Vault {
                 let _ = fs::remove_file(path);
                 return Err(error);
             }
+            let body_len = body.len();
+            let cache = self.cached_body_bytes + body_len <= BODY_CACHE_BYTES;
             self.notes.push(Note {
                 path: PathBuf::from(filename),
                 title: name,
-                body,
+                search_filter: (!cache).then(|| BodyFilter::from_text(&body)),
+                words: word_count(&body),
+                excerpt: first_prose_line(&body),
+                body: cache.then_some(body),
                 links: Vec::new(),
                 modified: Some(SystemTime::now()),
             });
+            if cache {
+                self.cached_body_bytes += body_len;
+            }
             self.link_revision = self.link_revision.wrapping_add(1);
             return Ok(self.notes.len() - 1);
         }
@@ -246,7 +317,17 @@ impl Vault {
             self.link_revision = self.link_revision.wrapping_add(1);
         }
         note.links = links;
-        note.body = body;
+        self.cached_body_bytes -= note.body.as_ref().map_or(0, String::len);
+        note.words = word_count(&body);
+        note.excerpt = first_prose_line(&body);
+        note.body = if self.cached_body_bytes + body.len() <= BODY_CACHE_BYTES {
+            note.search_filter = None;
+            self.cached_body_bytes += body.len();
+            Some(body)
+        } else {
+            note.search_filter = Some(BodyFilter::from_text(&body));
+            None
+        };
         note.modified = Some(SystemTime::now());
         Ok(())
     }
@@ -255,6 +336,7 @@ impl Vault {
         let note = self.notes.get(index).ok_or_else(invalid_note_index)?;
         let path = self.checked_path(&note.path)?;
         fs::remove_file(path)?;
+        self.cached_body_bytes -= self.notes[index].body.as_ref().map_or(0, String::len);
         self.notes.remove(index);
         self.link_revision = self.link_revision.wrapping_add(1);
         Ok(())
@@ -280,7 +362,7 @@ impl Vault {
                     (2, 0)
                 } else if let Some(distance) = fuzzy_distance(&title, &query) {
                     (3, distance)
-                } else if note.body.to_lowercase().contains(&query) {
+                } else if self.body_matches(index, &query) {
                     (4, 0)
                 } else {
                     return None;
@@ -290,6 +372,19 @@ impl Vault {
             .collect();
         matches.sort_unstable();
         matches.into_iter().map(|(_, _, index)| index).collect()
+    }
+
+    fn body_matches(&self, index: usize, query: &str) -> bool {
+        let note = &self.notes[index];
+        if let Some(body) = &note.body {
+            return body.to_lowercase().contains(query);
+        }
+        note.search_filter
+            .as_ref()
+            .is_some_and(|filter| filter.might_contain(query))
+            && self
+                .read_body(index)
+                .is_ok_and(|body| body.to_lowercase().contains(query))
     }
 
     pub fn backlinks(&self, index: usize) -> Vec<usize> {
@@ -387,7 +482,12 @@ pub fn wiki_links(body: &str) -> Vec<String> {
     links
 }
 
-fn scan_directory(root: &Path, directory: &Path, notes: &mut Vec<Note>) -> io::Result<()> {
+fn scan_directory(
+    root: &Path,
+    directory: &Path,
+    notes: &mut Vec<Note>,
+    cached_body_bytes: &mut usize,
+) -> io::Result<()> {
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
         let file_type = entry.file_type()?;
@@ -397,7 +497,7 @@ fn scan_directory(root: &Path, directory: &Path, notes: &mut Vec<Note>) -> io::R
         let path = entry.path();
         if file_type.is_dir() {
             if !entry.file_name().to_string_lossy().starts_with('.') {
-                scan_directory(root, &path, notes)?;
+                scan_directory(root, &path, notes, cached_body_bytes)?;
             }
         } else if file_type.is_file()
             && path
@@ -411,16 +511,37 @@ fn scan_directory(root: &Path, directory: &Path, notes: &mut Vec<Note>) -> io::R
                 .unwrap_or_default();
             let body = fs::read_to_string(&path)?;
             let modified = entry.metadata().ok().and_then(|meta| meta.modified().ok());
+            let body_len = body.len();
+            let cache = *cached_body_bytes + body_len <= BODY_CACHE_BYTES;
             notes.push(Note {
                 path: relative.to_path_buf(),
                 title,
                 links: wiki_links(&body),
-                body,
+                search_filter: (!cache).then(|| BodyFilter::from_text(&body)),
+                words: word_count(&body),
+                excerpt: first_prose_line(&body),
+                body: cache.then_some(body),
                 modified,
             });
+            if cache {
+                *cached_body_bytes += body_len;
+            }
         }
     }
     Ok(())
+}
+
+fn first_prose_line(body: &str) -> Option<String> {
+    body.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with("```"))
+        .map(|line| {
+            line.chars()
+                .take(160)
+                .collect::<String>()
+                .replace("[[", "")
+                .replace("]]", "")
+        })
 }
 
 fn safe_filename(title: &str) -> String {
@@ -457,6 +578,42 @@ fn invalid_note_path() -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_vault_loads_bodies_on_demand_and_keeps_search_exact() {
+        let path = std::env::temp_dir().join(format!("notrium-lazy-test-{}", std::process::id()));
+        fs::create_dir_all(&path).unwrap();
+        for index in 0..3 {
+            let body = format!(
+                "# Note {index}\n\nFirst prose line\n{}\nneedle-{index} {}\n",
+                "ordinary text\n".repeat(4 * 1024 * 1024 / 14),
+                if index == 2 { "日本語" } else { "" }
+            );
+            fs::write(path.join(format!("Note {index}.md")), body).unwrap();
+        }
+        let mut vault = Vault::open(path.clone()).unwrap();
+        assert!(vault.cached_body_bytes() <= BODY_CACHE_BYTES);
+        let lazy = vault
+            .notes
+            .iter()
+            .position(|note| note.body.is_none())
+            .unwrap();
+        let needle = format!("needle-{lazy}");
+        assert!(vault.read_body(lazy).unwrap().contains(&needle));
+        assert_eq!(vault.search(&needle), vec![lazy]);
+        assert_eq!(vault.search("日本語"), vec![2]);
+        assert_eq!(
+            vault.notes[lazy].excerpt.as_deref(),
+            Some("First prose line")
+        );
+        vault
+            .save_note(lazy, "# Changed\n\nOnly new text".into())
+            .unwrap();
+        assert_eq!(vault.search(&needle), Vec::<usize>::new());
+        assert_eq!(vault.search("new text"), vec![lazy]);
+        assert_eq!(vault.read_body(lazy).unwrap(), "# Changed\n\nOnly new text");
+        fs::remove_dir_all(path).unwrap();
+    }
 
     static NEXT_TEST_VAULT: AtomicU64 = AtomicU64::new(0);
 
@@ -502,7 +659,10 @@ mod tests {
         let second = vault.create_note("../Rose: Window").unwrap();
         assert_eq!(vault.notes[first].title, "Rose- Window");
         assert_eq!(vault.notes[second].title, "Rose- Window 2");
-        assert_eq!(vault.notes[first].body, "# Rose- Window\n\n");
+        assert_eq!(
+            vault.notes[first].body.as_deref(),
+            Some("# Rose- Window\n\n")
+        );
         vault
             .save_note(first, "# Rose- Window\n\nA nave and arch.".into())
             .unwrap();

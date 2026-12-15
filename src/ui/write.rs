@@ -5,6 +5,8 @@
 //! happens over a faint view of the bay. Notes are chosen on the home
 //! screen, so the page and the preview have the whole width between them.
 
+use std::{collections::HashMap, rc::Rc};
+
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Position, Rect},
@@ -18,9 +20,8 @@ use super::{
 };
 use crate::{
     App, INK_MS,
-    editor::Mode,
+    editor::{Editor, Mode},
     theme::{GOLD, GRANITE, IVORY, MORTAR, NAVE, TAWNY, ThemeId, ease_out_cubic, mix},
-    vault::word_count,
 };
 
 const GUTTER: u16 = 5;
@@ -30,7 +31,60 @@ const MEASURE: u16 = 100;
 const SELECTION: Color = Color::Rgb(64, 60, 53);
 const LINE_NUMBER: Color = Color::Rgb(84, 80, 75);
 
-pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
+/// Styled, clipped source rows for the current editor revision and palette.
+#[derive(Default)]
+pub(crate) struct SourceCache {
+    revision: u64,
+    theme: Option<ThemeId>,
+    writing: usize,
+    flags: Vec<bool>,
+    rows: HashMap<(usize, usize, usize), Rc<Line<'static>>>,
+}
+
+impl SourceCache {
+    pub(crate) fn clear(&mut self) {
+        self.theme = None;
+        self.flags.clear();
+        self.rows.clear();
+    }
+    pub(crate) fn get(
+        &mut self,
+        editor: &Editor,
+        writing: usize,
+        theme: ThemeId,
+        row: usize,
+        horizontal: usize,
+        width: usize,
+    ) -> Rc<Line<'static>> {
+        if self.revision != editor.revision
+            || self.theme != Some(theme)
+            || self.writing != writing
+            || self.flags.len() != editor.lines.len()
+        {
+            self.revision = editor.revision;
+            self.theme = Some(theme);
+            self.writing = writing;
+            self.flags = markdown::code_flags(&editor.lines);
+            self.rows.clear();
+        }
+        let key = (row, horizontal, width);
+        if let Some(line) = self.rows.get(&key) {
+            return Rc::clone(line);
+        }
+        let line = Rc::new(visible_line(
+            markdown::source_line(&editor.lines[row], self.flags[row]),
+            horizontal,
+            width,
+        ));
+        if self.rows.len() >= 256 {
+            self.rows.clear();
+        }
+        self.rows.insert(key, Rc::clone(&line));
+        line
+    }
+}
+
+pub fn draw(frame: &mut Frame, area: Rect, app: &App) -> usize {
     let show_preview = app.preview && area.width >= 76;
     let front = Facade::new(area);
     let (nave, column, preview) = if show_preview {
@@ -58,7 +112,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         front.name(frame.buffer_mut(), preview, "Preview");
         draw_preview(frame, front.inner(preview, 2), app);
     }
-    draw_page(frame, nave, &front, app);
+    draw_page(frame, nave, &front, app)
 }
 
 /// Only the thumb: the column beside it already draws the line.
@@ -71,7 +125,7 @@ fn thin_scrollbar(color: Color) -> Scrollbar<'static> {
         .thumb_style(Style::new().fg(color))
 }
 
-fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) {
+fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) -> usize {
     let accent = live_mode_color(app);
     let Some(note) = app.vault.notes.get(app.writing) else {
         frame.render_widget(
@@ -83,10 +137,10 @@ fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) {
             .centered(),
             front.inner(nave, 1),
         );
-        return;
+        return 0;
     };
 
-    let words = word_count(&app.editor.lines.join("\n"));
+    let words = app.editor_words();
     let mut title = vec![Span::styled(
         truncate(&note.title, usize::from(nave.width.saturating_sub(8))),
         Style::new().fg(IVORY).bold(),
@@ -110,9 +164,9 @@ fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) {
     let span = inner.width.min(GUTTER + MEASURE + 1);
     let left = inner.x + (inner.width - span) / 2;
     if span < 8 || inner.height == 0 {
-        return;
+        return 0;
     }
-    app.view_rows.set(usize::from(inner.height));
+    let view_rows = usize::from(inner.height);
     let text = Rect::new(left + GUTTER, inner.y, span - GUTTER - 1, inner.height);
     let content_width = usize::from(text.width);
     let horizontal = app
@@ -121,7 +175,6 @@ fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) {
         .get(app.editor.row)
         .map(|line| horizontal_scroll(line, app.editor.col, content_width))
         .unwrap_or(0);
-    let flags = markdown::code_flags(&app.editor.lines);
     let selection = app.editor.selection();
     for visual_row in 0..usize::from(text.height) {
         let row = app.editor.scroll + visual_row;
@@ -144,11 +197,7 @@ fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) {
             Span::styled(if active { "▎" } else { " " }, Style::new().fg(accent)),
         ]);
         buf.set_line(left, y, &number, GUTTER);
-        let line = visible_line(
-            markdown::source_line(&app.editor.lines[row], flags[row]),
-            horizontal,
-            content_width,
-        );
+        let line = app.source_visible_line(row, horizontal, content_width);
         buf.set_line(text.x, y, &line, text.width);
         // A little calm water after each line, so ripples never touch the text.
         let end = text.x + (line.width() as u16).min(text.width);
@@ -236,6 +285,7 @@ fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) {
         let track = Rect::new(nave.right().saturating_sub(1), inner.y, 1, inner.height);
         frame.render_stateful_widget(thin_scrollbar(accent), track, &mut scroll);
     }
+    view_rows
 }
 
 fn draw_preview(frame: &mut Frame, area: Rect, app: &App) {

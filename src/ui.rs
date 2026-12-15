@@ -11,7 +11,7 @@ pub(crate) mod markdown;
 mod math;
 mod ornament;
 mod overlay;
-mod write;
+pub(crate) mod write;
 
 use std::{
     path::Path,
@@ -48,6 +48,13 @@ pub struct Scene {
     pub links: Rc<Vec<(usize, usize)>>,
 }
 
+/// Geometry needed by input after a frame has been drawn.
+#[derive(Default)]
+pub(crate) struct ViewMetrics {
+    pub editor_rows: Option<usize>,
+    pub graph_storeys: Option<usize>,
+}
+
 impl Scene {
     fn new(app: &App) -> Self {
         Self {
@@ -56,13 +63,18 @@ impl Scene {
     }
 }
 
+#[cfg(test)]
 pub fn draw(frame: &mut Frame, app: &App) {
+    let _ = draw_with_metrics(frame, app);
+}
+
+pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
     let area = frame.area();
     frame.render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         draw_small(frame, area);
         app.theme.colorize(frame.buffer_mut(), area);
-        return;
+        return ViewMetrics::default();
     }
     let [header, body, status] = area.layout(&Layout::vertical([
         Constraint::Length(header_height(area)),
@@ -71,11 +83,20 @@ pub fn draw(frame: &mut Frame, app: &App) {
     ]));
     let scene = Scene::new(app);
     draw_header(frame, header, app);
-    match app.screen {
-        Screen::Vestibule => home::draw(frame, body, app, &scene),
-        Screen::Scriptorium => write::draw(frame, body, app),
-        Screen::Cloister => cloister::draw(frame, body, app, &scene),
-    }
+    let metrics = match app.screen {
+        Screen::Vestibule => {
+            home::draw(frame, body, app, &scene);
+            ViewMetrics::default()
+        }
+        Screen::Scriptorium => ViewMetrics {
+            editor_rows: Some(write::draw(frame, body, app)),
+            graph_storeys: None,
+        },
+        Screen::Cloister => ViewMetrics {
+            editor_rows: None,
+            graph_storeys: Some(cloister::draw(frame, body, app, &scene)),
+        },
+    };
     let entering = app.progress(app.anim.screen_at, SCREEN_MS);
     if entering < 1.0 {
         fx::reveal(frame.buffer_mut(), body, ease_out_cubic(entering));
@@ -85,6 +106,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         overlay::draw(frame, area, app, overlay);
     }
     app.theme.colorize(frame.buffer_mut(), area);
+    metrics
 }
 
 /// Mont-Saint-Michel in Braille dots, one character tall so it stands on the
@@ -625,7 +647,7 @@ mod tests {
             .iter()
             .position(|note| note.title == "Cloisters")
             .unwrap();
-        app.editor = crate::editor::Editor::new(&app.vault.notes[centre].body);
+        app.editor = crate::editor::Editor::new(&app.vault.read_body(centre).unwrap());
         for (width, height) in [(43, 14), (100, 30), (140, 40), (180, 44)] {
             for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
                 app.screen = screen;
@@ -652,7 +674,7 @@ mod tests {
             }
         }
         app.anim.clock = 7.4;
-        app.editor = crate::editor::Editor::new(&app.vault.notes[centre].body);
+        app.editor = crate::editor::Editor::new(&app.vault.read_body(centre).unwrap());
         app.selected = centre;
         app.preview = true;
         let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
@@ -751,7 +773,7 @@ mod tests {
             .position(|note| note.title == "Cloisters")
             .unwrap();
         app.writing = app.selected;
-        app.editor = crate::editor::Editor::new(&app.vault.notes[app.selected].body);
+        app.editor = crate::editor::Editor::new(&app.vault.read_body(app.selected).unwrap());
         for width in MIN_WIDTH..=200 {
             for height in [MIN_HEIGHT, 17, 18, 30] {
                 for preview in [false, true] {

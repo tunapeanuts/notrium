@@ -1,0 +1,465 @@
+//! Input dispatch and state transitions, independent of the terminal loop.
+
+use std::{
+    io,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use crate::{
+    App, Editor, INK_MS, Mode, Overlay, Screen, clipboard, editor::EditorAction, graph, vault,
+};
+
+impl App {
+    /// Handle one key, then note what changed so the next frames can animate it.
+    pub(crate) fn handle_key(&mut self, key: KeyEvent) -> io::Result<()> {
+        let screen = self.screen;
+        let had_overlay = self.overlay.is_some();
+        let mode = self.editor.mode;
+        let selected = self.selected;
+        let typing = screen == Screen::Scriptorium
+            && !had_overlay
+            && mode == Mode::Insert
+            && matches!(key.code, KeyCode::Char(_))
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let result = self.dispatch_key(key);
+        let now = Instant::now();
+        if self.screen != screen {
+            self.anim.prev_screen = screen;
+            self.anim.screen_at = Some(now);
+        }
+        if self.overlay.is_some() && !had_overlay {
+            self.anim.overlay_at = Some(now);
+        }
+        if self.editor.mode != mode {
+            self.anim.prev_mode = mode;
+            self.anim.mode_at = Some(now);
+        }
+        if self.selected != selected {
+            self.anim.prev_selected = selected;
+            self.anim.select_at = Some(now);
+        }
+        self.anim
+            .ink
+            .retain(|&(_, _, at)| at.elapsed() < Duration::from_millis(INK_MS));
+        if typing && self.editor.mode == Mode::Insert && self.editor.col > 0 && self.motion {
+            if self.anim.ink.len() >= 48 {
+                self.anim.ink.remove(0);
+            }
+            self.anim
+                .ink
+                .push((self.editor.row, self.editor.col - 1, now));
+        }
+        result
+    }
+
+    fn dispatch_key(&mut self, key: KeyEvent) -> io::Result<()> {
+        if let Some(overlay) = self.overlay.take() {
+            return self.handle_overlay(overlay, key);
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            self.save_current()?;
+            self.should_quit = true;
+            return Ok(());
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('t') {
+            self.cycle_theme();
+            return Ok(());
+        }
+        match self.screen {
+            Screen::Vestibule => self.handle_home(key),
+            Screen::Scriptorium => self.handle_editor(key),
+            Screen::Cloister => self.handle_cloister(key),
+        }
+    }
+
+    fn handle_home(&mut self, key: KeyEvent) -> io::Result<()> {
+        match key.code {
+            KeyCode::Char('n') => {
+                self.overlay = Some(Overlay::NewNote {
+                    title: String::new(),
+                })
+            }
+            KeyCode::Char('/') => self.start_search(),
+            KeyCode::Char('j') | KeyCode::Down => self.home_step(1),
+            KeyCode::Char('k') | KeyCode::Up => self.home_step(-1),
+            KeyCode::Char('h') | KeyCode::Left => self.home_on_folders = true,
+            KeyCode::Char('l') | KeyCode::Right => self.home_on_folders = false,
+            KeyCode::Tab | KeyCode::BackTab => self.home_on_folders = !self.home_on_folders,
+            KeyCode::Enter if self.home_on_folders => {
+                self.home_on_folders = false;
+                self.home_selected = 0;
+            }
+            KeyCode::Enter => {
+                let notes = self.vault.notes_in(&self.home_folder().0);
+                if let Some(&index) = notes.get(self.home_selected) {
+                    self.open_note(index)?;
+                } else {
+                    self.set_status("No notes here yet. Press n to create one.".into());
+                }
+            }
+            KeyCode::Char('r') => {
+                let recent = self.vault.recent().first().copied().unwrap_or(0);
+                self.open_note(recent)?;
+            }
+            KeyCode::Char('t') => self.cycle_theme(),
+            KeyCode::Char('g') | KeyCode::Char('3') => self.screen = Screen::Cloister,
+            KeyCode::Char('2') => self.return_to_note(),
+            KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
+            KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn handle_editor(&mut self, key: KeyEvent) -> io::Result<()> {
+        let normal = self.editor.mode == Mode::Normal;
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Char('s') => return self.save_current(),
+                KeyCode::Char('g') => {
+                    self.save_current()?;
+                    self.screen = Screen::Cloister;
+                    return Ok(());
+                }
+                KeyCode::Char('p') => {
+                    self.preview = !self.preview;
+                    return Ok(());
+                }
+                KeyCode::Char('n') => {
+                    self.overlay = Some(Overlay::NewNote {
+                        title: String::new(),
+                    });
+                    return Ok(());
+                }
+                KeyCode::Char('h') => {
+                    self.save_current()?;
+                    self.screen = Screen::Vestibule;
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+        if normal {
+            match key.code {
+                KeyCode::Char('?') => {
+                    self.overlay = Some(Overlay::Help);
+                    return Ok(());
+                }
+                KeyCode::Char('/') => {
+                    self.save_current()?;
+                    self.start_search();
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
+        let revision = self.editor.revision;
+        let action = self.editor.handle_key(key);
+        if self.editor.revision != revision {
+            self.last_edit = Some(Instant::now());
+        }
+        self.keep_cursor_visible();
+        if let Some(action) = action {
+            self.handle_editor_action(action)?;
+        }
+        Ok(())
+    }
+
+    fn handle_editor_action(&mut self, action: EditorAction) -> io::Result<()> {
+        match action {
+            EditorAction::Save => self.save_current()?,
+            EditorAction::Quit => {
+                self.save_current()?;
+                self.screen = Screen::Vestibule;
+            }
+            EditorAction::ForceQuit => {
+                self.editor = self
+                    .vault
+                    .notes
+                    .get(self.writing)
+                    .map(|_| Editor::new(&self.vault.read_body(self.writing).unwrap_or_default()))
+                    .unwrap_or_else(|| Editor::new(""));
+                *self.preview_cache.borrow_mut() = None;
+                self.source_cache.borrow_mut().clear();
+                self.word_count_cache.borrow_mut().take();
+                self.last_edit = None;
+                self.screen = Screen::Vestibule;
+                self.set_status("Unsaved changes discarded".into());
+            }
+            EditorAction::SaveQuit => {
+                self.save_current()?;
+                self.should_quit = true;
+            }
+            EditorAction::Search(query) => {
+                self.save_current()?;
+                let results = self.vault.search(&query);
+                self.overlay = Some(Overlay::Search {
+                    query,
+                    results,
+                    selected: 0,
+                });
+            }
+            EditorAction::Graph => {
+                self.save_current()?;
+                self.screen = Screen::Cloister;
+            }
+            EditorAction::Home => {
+                self.save_current()?;
+                self.screen = Screen::Vestibule;
+            }
+            EditorAction::TogglePreview => self.preview = !self.preview,
+            EditorAction::NewNote => {
+                self.overlay = Some(Overlay::NewNote {
+                    title: String::new(),
+                })
+            }
+            EditorAction::DeleteNote => self.overlay = Some(Overlay::DeleteConfirm),
+            EditorAction::Copy { text, what } => {
+                clipboard::copy(&text);
+                self.set_status(format!("Copied {what}"));
+            }
+            EditorAction::Notice(notice) => self.set_status(notice),
+        }
+        Ok(())
+    }
+
+    fn handle_cloister(&mut self, key: KeyEvent) -> io::Result<()> {
+        match key.code {
+            KeyCode::Char('h') | KeyCode::Left => self.walk(-1, 0),
+            KeyCode::Char('l') | KeyCode::Right => self.walk(1, 0),
+            KeyCode::Char('k') | KeyCode::Up => self.walk(0, 1),
+            KeyCode::Char('j') | KeyCode::Down => self.walk(0, -1),
+            KeyCode::Tab => self.next_building(1),
+            KeyCode::BackTab => self.next_building(-1),
+            KeyCode::Home | KeyCode::Char('g') => {
+                if let Some(&first) = self.town().along().first() {
+                    self.selected = first;
+                }
+            }
+            KeyCode::End | KeyCode::Char('G') => {
+                if let Some(&last) = self.town().along().last() {
+                    self.selected = last;
+                }
+            }
+            KeyCode::Enter => self.open_note(self.selected)?,
+            KeyCode::Char('2') => self.return_to_note(),
+            KeyCode::Char('t') => self.cycle_theme(),
+            KeyCode::Char('1') => self.screen = Screen::Vestibule,
+            KeyCode::Char('/') => self.start_search(),
+            KeyCode::Char('n') => {
+                self.overlay = Some(Overlay::NewNote {
+                    title: String::new(),
+                })
+            }
+            KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
+            // Back to wherever the cloister was entered from.
+            KeyCode::Esc | KeyCode::Char('q') => {
+                if self.anim.prev_screen == Screen::Scriptorium {
+                    self.return_to_note();
+                } else {
+                    self.screen = Screen::Vestibule;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The town the Graph screen draws, as it was last drawn.
+    pub(crate) fn town(&self) -> Rc<graph::Town> {
+        self.town_for(self.graph_storeys)
+    }
+
+    /// Choose the piece beside the chosen one: across the street, or up or
+    /// down its building.
+    fn walk(&mut self, across: i32, up: i32) {
+        if self.selected < self.vault.notes.len()
+            && let Some(next) = self.town().step(self.selected, across, up)
+        {
+            self.selected = next;
+        }
+    }
+
+    /// Choose the portal of the next building along the street, or the one
+    /// before, wrapping round.
+    fn next_building(&mut self, by: isize) {
+        let town = self.town();
+        let Some(place) = town.places.get(self.selected) else {
+            return;
+        };
+        let count = town.buildings.len() as isize;
+        let next = (place.building as isize + by).rem_euclid(count) as usize;
+        self.selected = town.buildings[next].hub;
+    }
+
+    /// The folder chosen on the home screen, kept in range as folders come
+    /// and go.
+    fn home_folder(&self) -> (vault::Folder, usize) {
+        let mut folders = self.vault.folders();
+        let at = self.home_folder.min(folders.len() - 1);
+        folders.swap_remove(at)
+    }
+
+    /// Moves the home screen's choice by `by` within whichever list has the
+    /// keys. Choosing another folder starts its notes from the top.
+    fn home_step(&mut self, by: isize) {
+        let step =
+            |at: usize, len: usize| (at as isize + by).rem_euclid(len.max(1) as isize) as usize;
+        if self.home_on_folders {
+            let folders = self.vault.folders().len();
+            self.home_folder = step(self.home_folder.min(folders - 1), folders);
+            self.home_selected = 0;
+        } else {
+            let notes = self.vault.notes_in(&self.home_folder().0).len();
+            self.home_selected = step(self.home_selected.min(notes.saturating_sub(1)), notes);
+        }
+    }
+
+    /// Back to the note being written, exactly as it was left (cursor,
+    /// scroll and mode included), whatever was browsed in the meantime.
+    fn return_to_note(&mut self) {
+        if self.vault.notes.is_empty() {
+            self.set_status("No notes yet. Press n to create one.".into());
+            return;
+        }
+        self.selected = self.writing.min(self.vault.notes.len() - 1);
+        self.screen = Screen::Scriptorium;
+    }
+
+    fn handle_overlay(&mut self, overlay: Overlay, key: KeyEvent) -> io::Result<()> {
+        match overlay {
+            Overlay::Search {
+                mut query,
+                mut results,
+                mut selected,
+            } => {
+                match key.code {
+                    KeyCode::Esc => return Ok(()),
+                    KeyCode::Enter => {
+                        if let Some(index) = results.get(selected).copied() {
+                            self.open_note(index)?;
+                        }
+                        return Ok(());
+                    }
+                    KeyCode::Up => selected = selected.saturating_sub(1),
+                    KeyCode::Down => selected = (selected + 1).min(results.len().saturating_sub(1)),
+                    KeyCode::Backspace => {
+                        query.pop();
+                        results = self.vault.search(&query);
+                        selected = 0;
+                    }
+                    KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        query.push(c);
+                        results = self.vault.search(&query);
+                        selected = 0;
+                    }
+                    _ => {}
+                }
+                self.overlay = Some(Overlay::Search {
+                    query,
+                    results,
+                    selected,
+                });
+            }
+            Overlay::NewNote { mut title } => {
+                match key.code {
+                    KeyCode::Esc => return Ok(()),
+                    KeyCode::Enter => {
+                        let title = if title.trim().is_empty() {
+                            "Untitled"
+                        } else {
+                            title.trim()
+                        };
+                        let index = self.vault.create_note(title)?;
+                        self.open_note(index)?;
+                        self.editor.mode = Mode::Insert;
+                        self.editor.row = 2.min(self.editor.lines.len().saturating_sub(1));
+                        self.editor.col = 0;
+                        self.anim.saved_at = Some(Instant::now());
+                        self.set_status(format!("Created {title}"));
+                        return Ok(());
+                    }
+                    KeyCode::Backspace => {
+                        title.pop();
+                    }
+                    KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        title.push(c)
+                    }
+                    _ => {}
+                }
+                self.overlay = Some(Overlay::NewNote { title });
+            }
+            Overlay::DeleteConfirm => {
+                if matches!(key.code, KeyCode::Char('y') | KeyCode::Enter)
+                    && !self.vault.notes.is_empty()
+                {
+                    // The note on the page is the one removed.
+                    let title = self.vault.notes[self.writing].title.clone();
+                    self.vault.delete_note(self.writing)?;
+                    self.selected = self.writing.min(self.vault.notes.len().saturating_sub(1));
+                    self.writing = self.selected;
+                    self.home_selected = self
+                        .home_selected
+                        .min(self.vault.notes.len().saturating_sub(1));
+                    self.editor = self
+                        .vault
+                        .notes
+                        .get(self.selected)
+                        .map(|_| {
+                            Editor::new(&self.vault.read_body(self.selected).unwrap_or_default())
+                        })
+                        .unwrap_or_else(|| Editor::new(""));
+                    *self.preview_cache.borrow_mut() = None;
+                    self.source_cache.borrow_mut().clear();
+                    self.word_count_cache.borrow_mut().take();
+                    if self.vault.notes.is_empty() {
+                        self.screen = Screen::Vestibule;
+                    }
+                    self.set_status(format!("Deleted {title}"));
+                }
+            }
+            Overlay::Help => {}
+        }
+        Ok(())
+    }
+
+    fn start_search(&mut self) {
+        self.overlay = Some(Overlay::Search {
+            query: String::new(),
+            results: self.vault.search(""),
+            selected: 0,
+        });
+    }
+
+    pub(crate) fn open_note(&mut self, index: usize) -> io::Result<()> {
+        if index >= self.vault.notes.len() {
+            self.set_status("No notes yet. Press n to create one.".into());
+            return Ok(());
+        }
+        self.save_current()?;
+        self.selected = index;
+        self.writing = index;
+        self.editor = Editor::new(&self.vault.read_body(index)?);
+        *self.preview_cache.borrow_mut() = None;
+        self.source_cache.borrow_mut().clear();
+        self.word_count_cache.borrow_mut().take();
+        self.screen = Screen::Scriptorium;
+        self.set_status(format!("Opened {}", self.vault.notes[index].path.display()));
+        Ok(())
+    }
+
+    fn keep_cursor_visible(&mut self) {
+        let available = self.view_rows.max(1);
+        if self.editor.row < self.editor.scroll {
+            self.editor.scroll = self.editor.row;
+        }
+        if self.editor.row >= self.editor.scroll + available {
+            self.editor.scroll = self.editor.row + 1 - available;
+        }
+    }
+}

@@ -40,7 +40,7 @@ use crate::{
 /// Rows a storey takes.
 const STOREY_ROWS: i32 = SPAN / 4;
 
-pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
+pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
     let front = Facade::new(area);
     let detail = area.width >= 92;
     let [plan, column, chamber] = front.bays.layout(&Layout::horizontal([
@@ -53,7 +53,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     let buf = frame.buffer_mut();
     front.build(buf, columns, None);
     front.name(buf, plan, "Graph");
-    let town = draw_town(frame, front.inner(plan, 1), app, scene);
+    let inner = front.inner(plan, 1);
+    let rows = i32::from(inner.height);
+    let storeys = ((rows - 2 - CROWN_ROWS) / STOREY_ROWS).max(1) as usize;
+    let town = draw_town(frame, inner, app, scene, storeys);
     if let Some(town) = &town
         && plan.width >= 50
     {
@@ -63,6 +66,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
         front.name(frame.buffer_mut(), chamber, "Details");
         draw_chamber(frame, front.inner(chamber, 2), app, town.as_deref());
     }
+    storeys
 }
 
 /// What the colours mean, and what the street holds.
@@ -106,7 +110,13 @@ fn legend(town: &Town, width: u16) -> Vec<Span<'static>> {
 /// The street, its ground two rows from the bottom of `inner`, the chosen
 /// note's name beneath it; the camera keeps the chosen note in view, gliding
 /// when the choice moves.
-fn draw_town(frame: &mut Frame, inner: Rect, app: &App, scene: &Scene) -> Option<Rc<Town>> {
+fn draw_town(
+    frame: &mut Frame,
+    inner: Rect,
+    app: &App,
+    scene: &Scene,
+    storeys: usize,
+) -> Option<Rc<Town>> {
     let notes = app.vault.notes.len();
     if notes == 0 {
         frame.render_widget(
@@ -122,8 +132,6 @@ fn draw_town(frame: &mut Frame, inner: Rect, app: &App, scene: &Scene) -> Option
         return None;
     }
     let rows = i32::from(inner.height);
-    let storeys = ((rows - 2 - CROWN_ROWS) / STOREY_ROWS).max(1) as usize;
-    app.graph_storeys.set(storeys);
     let town = app.town_for(storeys);
     let selected = app.selected.min(notes - 1);
     let linked: HashSet<usize> = scene
@@ -385,12 +393,5 @@ fn heading(text: &str) -> Line<'static> {
 
 /// The first prose line of a note.
 fn excerpt(note: &Note) -> Option<String> {
-    note.body
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with("```"))
-        .map(|line| {
-            let line: String = line.chars().take(160).collect();
-            line.replace("[[", "").replace("]]", "")
-        })
+    note.excerpt.clone()
 }

@@ -206,14 +206,18 @@ fn draw_search(
         &mut state,
     );
 
-    if with_preview && let Some(note) = results.get(selected).map(|&i| &app.vault.notes[i]) {
+    if with_preview
+        && let Some(&index) = results.get(selected)
+        && let Ok(body) = app.note_body(index)
+    {
+        let note = &app.vault.notes[index];
         let block = Block::new()
             .borders(ratatui::widgets::Borders::LEFT)
             .border_style(Style::new().fg(MORTAR))
             .style(Style::new().bg(NAVE));
         let inner = block.inner(preview_area).inner(Margin::new(1, 0));
         frame.render_widget(block, preview_area);
-        let lines: Vec<&str> = note.body.lines().collect();
+        let lines: Vec<&str> = body.lines().collect();
         let needle = query.trim().to_lowercase();
         let hit = if needle.is_empty() {
             0
