@@ -410,12 +410,13 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         (
             "GRAPH",
             &[
-                ("h l  k j", "along the street · up and down a building"),
-                ("Tab", "the next building's portal"),
-                ("g  G  ↵", "the first piece · the last · open it"),
-                ("2", "back to the note being written"),
-                ("1", "home"),
-                ("Esc", "back to where you came from"),
+                ("h j k l", "plan: what stands beside · inside: the piece"),
+                ("H J K L", "plan: the building beside, past the figures"),
+                ("↵", "into the building · open a figure or a piece"),
+                ("Tab", "the next building, the largest first"),
+                ("g  G", "the first building · the last (inside: piece)"),
+                ("Esc", "out to the town plan · back where you came from"),
+                ("2  1", "back to the note being written · home"),
             ],
         ),
     ];

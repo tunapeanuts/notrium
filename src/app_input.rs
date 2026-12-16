@@ -32,6 +32,10 @@ impl App {
         if self.screen != screen {
             self.anim.prev_screen = screen;
             self.anim.screen_at = Some(now);
+            // The Graph screen always opens on the plan of the town.
+            if self.screen == Screen::Cloister {
+                self.in_building = false;
+            }
         }
         if self.overlay.is_some() && !had_overlay {
             self.anim.overlay_at = Some(now);
@@ -306,24 +310,38 @@ impl App {
     }
 
     fn handle_cloister(&mut self, key: KeyEvent) -> io::Result<()> {
+        let inside = self.in_building;
         match key.code {
-            KeyCode::Char('h') | KeyCode::Left => self.walk(-1, 0),
-            KeyCode::Char('l') | KeyCode::Right => self.walk(1, 0),
-            KeyCode::Char('k') | KeyCode::Up => self.walk(0, 1),
-            KeyCode::Char('j') | KeyCode::Down => self.walk(0, -1),
+            KeyCode::Char('h') | KeyCode::Left if inside => self.walk(-1, 0),
+            KeyCode::Char('l') | KeyCode::Right if inside => self.walk(1, 0),
+            KeyCode::Char('k') | KeyCode::Up if inside => self.walk(0, 1),
+            KeyCode::Char('j') | KeyCode::Down if inside => self.walk(0, -1),
+            KeyCode::Char('h') | KeyCode::Left => self.tour(-1, 0, false),
+            KeyCode::Char('l') | KeyCode::Right => self.tour(1, 0, false),
+            KeyCode::Char('k') | KeyCode::Up => self.tour(0, -1, false),
+            KeyCode::Char('j') | KeyCode::Down => self.tour(0, 1, false),
+            KeyCode::Char('H') => self.tour(-1, 0, true),
+            KeyCode::Char('L') => self.tour(1, 0, true),
+            KeyCode::Char('K') => self.tour(0, -1, true),
+            KeyCode::Char('J') => self.tour(0, 1, true),
             KeyCode::Tab => self.next_building(1),
             KeyCode::BackTab => self.next_building(-1),
-            KeyCode::Home | KeyCode::Char('g') => {
-                if let Some(&first) = self.town().along().first() {
-                    self.selected = first;
+            KeyCode::Home | KeyCode::Char('g') => self.end_of(true),
+            KeyCode::End | KeyCode::Char('G') => self.end_of(false),
+            KeyCode::Enter if inside => self.open_note(self.selected)?,
+            // Into the chosen building; a figure has no inside, so its note
+            // opens straight away.
+            KeyCode::Enter => {
+                let town = self.town();
+                match town.places.get(self.selected) {
+                    Some(place) if town.buildings[place.building].style.is_some() => {
+                        self.in_building = true
+                    }
+                    Some(_) => self.open_note(self.selected)?,
+                    None => {}
                 }
             }
-            KeyCode::End | KeyCode::Char('G') => {
-                if let Some(&last) = self.town().along().last() {
-                    self.selected = last;
-                }
-            }
-            KeyCode::Enter => self.open_note(self.selected)?,
+            KeyCode::Esc | KeyCode::Char('q') if inside => self.in_building = false,
             KeyCode::Char('2') => self.return_to_note(),
             KeyCode::Char('t') => self.cycle_theme(),
             KeyCode::Char('1') => self.screen = Screen::Vestibule,
@@ -352,8 +370,8 @@ impl App {
         self.town_for(self.graph_storeys)
     }
 
-    /// Choose the piece beside the chosen one: across the street, or up or
-    /// down its building.
+    /// Choose the piece beside the chosen one in its building: across it, or
+    /// up or down it.
     fn walk(&mut self, across: i32, up: i32) {
         if self.selected < self.vault.notes.len()
             && let Some(next) = self.town().step(self.selected, across, up)
@@ -362,15 +380,53 @@ impl App {
         }
     }
 
-    /// Choose the portal of the next building along the street, or the one
-    /// before, wrapping round.
+    /// Choose the building or figure beside the chosen one on the town
+    /// plan (a building's portal): `across` −1 or 1 for left and right,
+    /// `down` −1 or 1 for up and down; passing figures by if `buildings`.
+    fn tour(&mut self, across: i32, down: i32, buildings: bool) {
+        let town = self.town();
+        if let Some(place) = town.places.get(self.selected)
+            && let Some(next) = town.toward(place.building, across, down, buildings)
+        {
+            self.selected = town.buildings[next].hub;
+        }
+    }
+
+    /// Choose the first piece of the chosen building, or its last; on the
+    /// plan, the first building's portal or the last's.
+    fn end_of(&mut self, first: bool) {
+        let town = self.town();
+        let Some(place) = town.places.get(self.selected) else {
+            return;
+        };
+        let chosen = if self.in_building {
+            let along = town.along(place.building);
+            if first { along.first() } else { along.last() }.copied()
+        } else {
+            let at = if first { 0 } else { built(&town) - 1 };
+            town.buildings.get(at).map(|building| building.hub)
+        };
+        if let Some(note) = chosen {
+            self.selected = note;
+        }
+    }
+
+    /// Choose the portal of the next building, the largest first, or the
+    /// one before, wrapping round; figures are passed by unless the town is
+    /// nothing else.
     fn next_building(&mut self, by: isize) {
         let town = self.town();
         let Some(place) = town.places.get(self.selected) else {
             return;
         };
-        let count = town.buildings.len() as isize;
-        let next = (place.building as isize + by).rem_euclid(count) as usize;
+        let count = built(&town);
+        let next = if place.building < count {
+            (place.building as isize + by).rem_euclid(count as isize) as usize
+        } else if by > 0 {
+            0
+        } else {
+            count - 1
+        };
         self.selected = town.buildings[next].hub;
     }
 
@@ -550,5 +606,14 @@ impl App {
         if self.editor.row >= self.editor.scroll + available {
             self.editor.scroll = self.editor.row + 1 - available;
         }
+    }
+}
+
+/// How many of the town's buildings come before its figures, or every one
+/// of them if it has nothing but figures.
+fn built(town: &graph::Town) -> usize {
+    match town.buildings.iter().filter(|b| b.style.is_some()).count() {
+        0 => town.buildings.len(),
+        count => count,
     }
 }

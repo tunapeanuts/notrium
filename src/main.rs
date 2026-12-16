@@ -130,6 +130,9 @@ pub(crate) struct App {
     /// How many storeys the Graph screen's buildings could rise to at the
     /// last draw, so its keys move through the town that was drawn.
     pub graph_storeys: usize,
+    /// Whether the Graph screen shows the chosen note's building close up,
+    /// rather than the plan of the whole town.
+    pub in_building: bool,
     graph_cache: RefCell<GraphCache>,
     preview_cache: RefCell<Option<PreviewCache>>,
     note_body_cache: RefCell<Option<NoteBodyCache>>,
@@ -188,6 +191,7 @@ impl App {
             last_edit: None,
             view_rows: 12,
             graph_storeys: 3,
+            in_building: false,
             graph_cache: RefCell::new(GraphCache::default()),
             preview_cache: RefCell::new(None),
             note_body_cache: RefCell::new(None),
@@ -210,9 +214,12 @@ impl App {
     fn town_for(&self, storeys: usize) -> Rc<graph::Town> {
         let links = self.graph_links();
         let mut cache = self.graph_cache.borrow_mut();
-        Rc::clone(cache.towns.entry(storeys).or_insert_with(|| {
-            Rc::new(graph::Town::build(self.vault.notes.len(), &links, storeys))
-        }))
+        Rc::clone(
+            cache
+                .towns
+                .entry(storeys)
+                .or_insert_with(|| Rc::new(graph::Town::raise(&self.vault, &links, storeys))),
+        )
     }
 
     fn preview_page(&self, width: u16, copy: Option<usize>) -> Rc<ui::markdown::Page> {
@@ -728,10 +735,12 @@ mod tests {
         let (row, col) = (app.editor.row, app.editor.col);
         let ctrl_g = KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL);
 
-        // Browse to another note, then Esc: back on the same page, same place.
+        // Choose another note on the town plan, then Esc: back on the same
+        // page, same place.
         app.handle_key(ctrl_g).unwrap();
-        app.handle_key(key(KeyCode::Char('l'))).unwrap();
+        app.handle_key(key(KeyCode::Tab)).unwrap();
         assert_ne!(app.selected, first);
+        assert_eq!(app.screen, Screen::Cloister);
         app.handle_key(key(KeyCode::Esc)).unwrap();
         assert_eq!(app.screen, Screen::Scriptorium);
         assert_eq!((app.selected, app.writing), (first, first));
@@ -739,15 +748,16 @@ mod tests {
 
         // Via the hall, `2` returns to it as well.
         app.handle_key(ctrl_g).unwrap();
-        app.handle_key(key(KeyCode::Char('l'))).unwrap();
+        app.handle_key(key(KeyCode::Tab)).unwrap();
         app.handle_key(key(KeyCode::Char('1'))).unwrap();
         assert_eq!(app.screen, Screen::Vestibule);
         app.handle_key(key(KeyCode::Char('2'))).unwrap();
         assert_eq!((app.screen, app.selected), (Screen::Scriptorium, first));
 
-        // Enter opens the note chosen in the cloister instead.
+        // Enter opens the note chosen in the cloister instead: these notes
+        // have no links, so they stand alone and open at once.
         app.handle_key(ctrl_g).unwrap();
-        app.handle_key(key(KeyCode::Char('l'))).unwrap();
+        app.handle_key(key(KeyCode::Tab)).unwrap();
         let chosen = app.selected;
         app.handle_key(key(KeyCode::Enter)).unwrap();
         assert_eq!((app.screen, app.writing), (Screen::Scriptorium, chosen));
@@ -801,22 +811,59 @@ mod tests {
     fn graph_keys_walk_the_town() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
         let mut app = App::new(Vault::open(root).unwrap(), false);
-        app.screen = Screen::Cloister;
+        app.handle_key(key(KeyCode::Char('g'))).unwrap();
+        assert_eq!(app.screen, Screen::Cloister);
+        assert!(!app.in_building, "the Graph screen opens on the town plan");
         let town = app.town();
         let first = town.buildings[0].hub;
         app.selected = first;
-        // Up from the portal is a piece above it in the same building.
+        // On the plan, Tab chooses the next building, hjkl whatever stands
+        // beside and HJKL the building beside; none leaves the plan.
+        app.handle_key(key(KeyCode::Tab)).unwrap();
+        assert_eq!(app.selected, town.buildings[1].hub);
+        app.handle_key(key(KeyCode::BackTab)).unwrap();
+        assert_eq!(app.selected, first);
+        for (shift, buildings) in [(false, false), (true, true)] {
+            app.selected = first;
+            let (right, left) = if shift { ('L', 'H') } else { ('l', 'h') };
+            let beside = town.toward(0, 1, 0, buildings);
+            let beside = beside.or(town.toward(0, -1, 0, buildings));
+            app.handle_key(key(KeyCode::Char(right))).unwrap();
+            if town.toward(0, 1, 0, buildings).is_none() {
+                app.handle_key(key(KeyCode::Char(left))).unwrap();
+            }
+            assert_eq!(Some(town.places[app.selected].building), beside);
+            assert!(!app.in_building);
+        }
+        // Enter on a note that stands alone opens it at once.
+        let alone = town.buildings.iter().position(|b| b.style.is_none());
+        let alone = town.buildings[alone.expect("the demo has notes alone")].hub;
+        app.selected = alone;
+        app.handle_key(key(KeyCode::Enter)).unwrap();
+        assert_eq!((app.screen, app.writing), (Screen::Scriptorium, alone));
+        app.screen = Screen::Cloister;
+        app.in_building = false;
+        // Enter goes into the chosen building; up from its portal is a piece
+        // above it, g and G its ends, and Esc back out to the plan.
+        app.selected = first;
+        app.handle_key(key(KeyCode::Enter)).unwrap();
+        assert!(app.in_building);
         app.handle_key(key(KeyCode::Char('k'))).unwrap();
         assert_ne!(app.selected, first);
         assert_eq!(town.places[app.selected].building, 0);
         assert!(town.places[app.selected].storey > 0);
-        // Tab goes to the next building's portal; g and G to the ends.
-        app.handle_key(key(KeyCode::Tab)).unwrap();
-        assert_eq!(app.selected, town.buildings[1].hub);
         app.handle_key(key(KeyCode::Char('G'))).unwrap();
-        assert_eq!(Some(&app.selected), town.along().last());
+        assert_eq!(Some(&app.selected), town.along(0).last());
         app.handle_key(key(KeyCode::Char('g'))).unwrap();
-        assert_eq!(Some(&app.selected), town.along().first());
+        assert_eq!(Some(&app.selected), town.along(0).first());
+        app.handle_key(key(KeyCode::Enter)).unwrap();
+        assert_eq!(app.screen, Screen::Scriptorium);
+        // Back to the graph, and out of the building to the plan.
+        app.screen = Screen::Cloister;
+        app.in_building = true;
+        app.handle_key(key(KeyCode::Esc)).unwrap();
+        assert_eq!(app.screen, Screen::Cloister);
+        assert!(!app.in_building);
     }
 
     #[test]

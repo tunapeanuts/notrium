@@ -11,6 +11,7 @@ pub(crate) mod markdown;
 mod math;
 mod ornament;
 mod overlay;
+mod plan;
 pub(crate) mod write;
 
 use std::{
@@ -407,11 +408,21 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
                 (":q", "home"),
                 ("?", "help"),
             ],
-            (Screen::Cloister, true) => &[("hjkl", "move"), ("2", "editor")],
-            (Screen::Cloister, false) => &[
+            (Screen::Cloister, true) if app.in_building => &[("hjkl", "move"), ("Esc", "plan")],
+            (Screen::Cloister, false) if app.in_building => &[
                 ("h j k l", "move"),
-                ("Tab", "next building"),
                 ("↵", "open"),
+                ("Esc", "town plan"),
+                ("Tab", "next building"),
+                ("2", "editor"),
+                ("?", "help"),
+            ],
+            (Screen::Cloister, true) => &[("hjkl", "choose"), ("↵", "enter")],
+            (Screen::Cloister, false) => &[
+                ("h j k l", "choose"),
+                ("H J K L", "buildings only"),
+                ("↵", "enter / open"),
+                ("Tab", "next"),
                 ("2", "back to editor"),
                 ("1", "home"),
                 ("?", "help"),
@@ -631,6 +642,79 @@ mod tests {
             }
         }
         std::fs::write(PathBuf::from(dir).join(format!("{name}.cells")), out).unwrap();
+    }
+
+    #[test]
+    fn the_town_renders_as_a_plan_and_close_up_at_every_size() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
+        let mut app = App::new(Vault::open(root).unwrap(), false);
+        app.screen = Screen::Cloister;
+        let buildings = app.town_for(3).buildings.len();
+        for (width, height) in [(43, 14), (60, 18), (80, 24), (120, 30), (200, 50)] {
+            for inside in [false, true] {
+                app.in_building = inside;
+                for building in 0..buildings {
+                    app.selected = app.town_for(3).buildings[building].hub;
+                    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                    terminal.draw(|frame| draw(frame, &app)).unwrap();
+                    let snapshot = snapshot(&terminal);
+                    // The chosen note's name shows: beneath its piece inside,
+                    // and in the Building pane's list on the plan.
+                    if inside && width >= 80 || width >= 120 {
+                        let title = &app.vault.notes[app.selected].title;
+                        let name = truncate(title, 15);
+                        assert!(
+                            snapshot.contains(name.trim_end_matches('…')),
+                            "{width}x{height} {inside}\n{snapshot}"
+                        );
+                    }
+                }
+            }
+        }
+        // An empty vault has no town to draw.
+        let path = std::env::temp_dir().join(format!("notrium-empty-town-{}", std::process::id()));
+        let mut empty = App::new(Vault::open(path.clone()).unwrap(), false);
+        empty.screen = Screen::Cloister;
+        for inside in [false, true] {
+            empty.in_building = inside;
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            terminal.draw(|frame| draw(frame, &empty)).unwrap();
+            assert!(snapshot(&terminal).contains("nothing to build with"));
+        }
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    /// The Graph screen's town plan and a building close up, for the demo
+    /// vault or the vault at `NOTRIUM_DUMP_VAULT`.
+    #[test]
+    fn dump_town_for_review() {
+        if std::env::var_os("NOTRIUM_DUMP").is_none() {
+            return;
+        }
+        let root = std::env::var_os("NOTRIUM_DUMP_VAULT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault"));
+        let mut app = App::new(Vault::open(root).unwrap(), true);
+        app.screen = Screen::Cloister;
+        let town = app.town_for(3);
+        let built = town.buildings.iter().filter(|b| b.style.is_some()).count();
+        let last = town.buildings.len() - 1;
+        for (name, building) in [("", 0), ("Far", built.max(1) - 1), ("Figure", last)] {
+            app.selected = town.buildings[building].hub;
+            app.anim.prev_selected = app.selected;
+            for (width, height) in [(100, 30), (160, 40), (200, 50)] {
+                for inside in [false, true] {
+                    if inside && town.buildings[building].style.is_none() {
+                        continue;
+                    }
+                    app.in_building = inside;
+                    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                    terminal.draw(|frame| draw(frame, &app)).unwrap();
+                    let view = if inside { "Building" } else { "Plan" };
+                    dump(&terminal, &format!("Town{view}{name}-{width}x{height}"));
+                }
+            }
+        }
     }
 
     #[test]
