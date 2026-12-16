@@ -26,12 +26,29 @@ cargo run --release -- ~/Documents/notes --theme chapelle
 
 実行ファイルは `target/release/notrium` です。ターミナルは 43 × 14 以上を推奨します。
 
+### Obsidian の Vault を使う
+
+既存の Vault はそのまま指定して開けます。Notrium で保存すると、指定した Vault 内の Markdown ファイルが更新されます。
+
+```bash
+cargo run --release -- "$HOME/Documents/Obsidian Vault"
+```
+
+元の Vault を残して移行する場合は、新しい保存先へ取り込めます。Markdown の階層、画像などの添付ファイル、`.obsidian` の設定ファイルを内容を書き換えずにコピーし、取り込み後に Markdown を読み込めることを確認します。保存先はまだ存在しないディレクトリにしてください。元データにシンボリックリンクや特殊ファイルがある場合は取り込みを中止します。
+
+```bash
+cargo run --release -- --import "$HOME/Documents/Obsidian Vault" "$HOME/Documents/notrium-vault"
+cargo run --release -- "$HOME/Documents/notrium-vault"
+```
+
+Notrium は `.obsidian` の設定を使わず、添付ファイルを画面内に表示しません。`[[ノート名]]` とフォルダ付きの WikiLink は Graph で参照できます。Markdown 内のリンクや埋め込み記法はコピー時に変換しません。
+
 ## 画面と操作
 
 | 画面 | 操作 |
 | --- | --- |
 | Home | `j/k` 選ぶ、`h/l` または `Tab` で Folders と Notes を行き来、`Enter` フォルダを決める・メモを開く、`n` 新規、`/` 検索、`r` 最後に編集したメモ、`2` 書いていたメモに戻る、`g` Graph、`q` 終了 |
-| Editor | `i` 入力、`Esc` ノーマル、`h j k l` 移動、`a` 追記、`o` 改行、`x` 文字削除、`dd` 行削除、`v` 選択、`u` Undo |
+| Editor | `i/a` 入力・追記、`A` 行末から入力、`I` 最初の文字から入力、`o/O` 下・上に行を開く、`Esc` ノーマル、`h j k l` 移動、`w/b/e` 単語移動、`0/^/$` 行頭・最初の文字・行末、`gg/G` 先頭・末尾、`x/dd/D` 文字・行・行末まで削除、`C` 行末まで変更、`J` 次の行を結合、`v` 選択、`u` Undo |
 | Editor | `Ctrl+S` 保存、`Ctrl+N` 新規、`Ctrl+P` プレビュー、`Ctrl+O` Home に戻る、`Ctrl+G` Graph、`/` 全文検索 |
 | コピー | ノーマルモードの `yc` でコードブロックの中身、`yy` で今の行、ビジュアルモードの `y` で選んだ範囲をクリップボードへ |
 | Markdown 入力 | Insert モードの `Enter` でリスト・番号付きリスト・タスク・引用を次の行に続ける（空の項目でもう一度 `Enter` を押すとリストを抜ける）、`Tab` / `Shift+Tab` でリスト項目を一段下げる・戻す、マーカーの直後の `Backspace` でマーカーをまとめて消す、`Shift+Enter` または `Alt+Enter` でただの改行 |

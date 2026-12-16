@@ -135,14 +135,15 @@ impl Editor {
     }
 
     fn handle_normal(&mut self, key: KeyEvent) -> Option<EditorAction> {
+        let code = normal_key_code(key);
         let visual = self.mode == Mode::Visual;
-        if key.code == KeyCode::Esc {
+        if code == KeyCode::Esc {
             self.mode = Mode::Normal;
             self.visual_anchor = None;
             self.pending = None;
             return None;
         }
-        if key.code == KeyCode::Char('v') {
+        if code == KeyCode::Char('v') {
             if visual {
                 self.mode = Mode::Normal;
                 self.visual_anchor = None;
@@ -153,11 +154,11 @@ impl Editor {
             self.pending = None;
             return None;
         }
-        if visual && matches!(key.code, KeyCode::Char('d' | 'x')) {
+        if visual && matches!(code, KeyCode::Char('d' | 'x')) {
             self.delete_selection();
             return None;
         }
-        if visual && key.code == KeyCode::Char('y') {
+        if visual && code == KeyCode::Char('y') {
             let text = self.selected_text();
             self.mode = Mode::Normal;
             self.visual_anchor = None;
@@ -168,7 +169,7 @@ impl Editor {
         }
 
         if !visual {
-            match (self.pending.take(), key.code) {
+            match (self.pending.take(), code) {
                 (Some('g'), KeyCode::Char('g')) => {
                     self.row = 0;
                     self.clamp_col();
@@ -189,7 +190,7 @@ impl Editor {
             }
         }
 
-        match key.code {
+        match code {
             KeyCode::Char('h') | KeyCode::Left => self.col = self.col.saturating_sub(1),
             KeyCode::Char('l') | KeyCode::Right => {
                 self.col = (self.col + 1).min(self.normal_max_col());
@@ -203,7 +204,11 @@ impl Editor {
                 self.clamp_col();
             }
             KeyCode::Char('0') | KeyCode::Home => self.col = 0,
+            KeyCode::Char('^') => self.col = first_nonblank(&self.lines[self.row]),
             KeyCode::Char('$') | KeyCode::End => self.col = self.normal_max_col(),
+            KeyCode::Char('w') => self.move_word_forward(),
+            KeyCode::Char('b') => self.move_word_backward(),
+            KeyCode::Char('e') => self.move_word_end(),
             KeyCode::Char('G') => {
                 self.row = self.lines.len() - 1;
                 self.clamp_col();
@@ -212,8 +217,16 @@ impl Editor {
             KeyCode::Char('d') if !visual => self.pending = Some('d'),
             KeyCode::Char('y') if !visual => self.pending = Some('y'),
             KeyCode::Char('i') if !visual => self.enter_insert(),
+            KeyCode::Char('I') if !visual => {
+                self.col = first_nonblank(&self.lines[self.row]);
+                self.enter_insert();
+            }
             KeyCode::Char('a') if !visual => {
                 self.col = (self.col + 1).min(char_len(&self.lines[self.row]));
+                self.enter_insert();
+            }
+            KeyCode::Char('A') if !visual => {
+                self.col = char_len(&self.lines[self.row]);
                 self.enter_insert();
             }
             KeyCode::Char('o') if !visual => {
@@ -236,6 +249,9 @@ impl Editor {
                 self.enter_insert_after_change();
             }
             KeyCode::Char('x') if !visual => self.delete_current_char(),
+            KeyCode::Char('D') if !visual => self.delete_to_end(false),
+            KeyCode::Char('C') if !visual => self.delete_to_end(true),
+            KeyCode::Char('J') if !visual => self.join_next_line(),
             KeyCode::Char('u') if !visual => self.undo(),
             KeyCode::Char('n') => self.search_next(false),
             KeyCode::Char('N') => self.search_next(true),
@@ -749,6 +765,45 @@ impl Editor {
         self.mark_changed();
     }
 
+    fn delete_to_end(&mut self, change: bool) {
+        let end = char_len(&self.lines[self.row]);
+        let deleted = self.col < end;
+        if deleted {
+            self.checkpoint();
+            let byte = byte_index(&self.lines[self.row], self.col);
+            self.lines[self.row].truncate(byte);
+            self.mark_changed();
+        }
+        if change {
+            self.col = char_len(&self.lines[self.row]);
+            if deleted {
+                self.enter_insert_after_change();
+            } else {
+                self.enter_insert();
+            }
+        } else {
+            self.clamp_col();
+        }
+    }
+
+    fn join_next_line(&mut self) {
+        if self.row + 1 >= self.lines.len() {
+            return;
+        }
+        self.checkpoint();
+        let right = self.lines.remove(self.row + 1);
+        let left = self.lines[self.row].trim_end().to_owned();
+        let right = right.trim_start();
+        self.col = char_len(&left);
+        self.lines[self.row] = if left.is_empty() || right.is_empty() {
+            format!("{left}{right}")
+        } else {
+            format!("{left} {right}")
+        };
+        self.clamp_col();
+        self.mark_changed();
+    }
+
     fn delete_line(&mut self) {
         self.checkpoint();
         if self.lines.len() == 1 {
@@ -815,6 +870,101 @@ impl Editor {
         }
     }
 
+    fn move_word_forward(&mut self) {
+        let mut row = self.row;
+        let mut col = self.col;
+        loop {
+            let chars: Vec<char> = self.lines[row].chars().collect();
+            if col < chars.len() {
+                let kind = word_kind(chars[col]);
+                if kind != 0 {
+                    while col < chars.len() && word_kind(chars[col]) == kind {
+                        col += 1;
+                    }
+                }
+                while col < chars.len() && word_kind(chars[col]) == 0 {
+                    col += 1;
+                }
+                if col < chars.len() {
+                    self.row = row;
+                    self.col = col;
+                    return;
+                }
+            }
+            if row + 1 == self.lines.len() {
+                self.row = row;
+                self.col = chars.len().saturating_sub(1);
+                return;
+            }
+            row += 1;
+            col = 0;
+        }
+    }
+
+    fn move_word_backward(&mut self) {
+        let mut row = self.row;
+        let mut col = self.col;
+        loop {
+            let chars: Vec<char> = self.lines[row].chars().collect();
+            if col > 0 {
+                col = col.min(chars.len()) - 1;
+                while col > 0 && word_kind(chars[col]) == 0 {
+                    col -= 1;
+                }
+                if word_kind(chars[col]) != 0 {
+                    let kind = word_kind(chars[col]);
+                    while col > 0 && word_kind(chars[col - 1]) == kind {
+                        col -= 1;
+                    }
+                    self.row = row;
+                    self.col = col;
+                    return;
+                }
+            }
+            if row == 0 {
+                self.row = 0;
+                self.col = 0;
+                return;
+            }
+            row -= 1;
+            col = char_len(&self.lines[row]);
+        }
+    }
+
+    fn move_word_end(&mut self) {
+        let mut row = self.row;
+        let mut col = self.col;
+        let start: Vec<char> = self.lines[row].chars().collect();
+        if col < start.len() {
+            let kind = word_kind(start[col]);
+            if kind != 0 && col + 1 < start.len() && word_kind(start[col + 1]) == kind {
+                while col + 1 < start.len() && word_kind(start[col + 1]) == kind {
+                    col += 1;
+                }
+                self.col = col;
+                return;
+            }
+        }
+        col += 1;
+        while row < self.lines.len() {
+            let chars: Vec<char> = self.lines[row].chars().collect();
+            while col < chars.len() && word_kind(chars[col]) == 0 {
+                col += 1;
+            }
+            if col < chars.len() {
+                let kind = word_kind(chars[col]);
+                while col + 1 < chars.len() && word_kind(chars[col + 1]) == kind {
+                    col += 1;
+                }
+                self.row = row;
+                self.col = col;
+                return;
+            }
+            row += 1;
+            col = 0;
+        }
+    }
+
     fn normal_max_col(&self) -> usize {
         char_len(&self.lines[self.row]).saturating_sub(1)
     }
@@ -860,6 +1010,40 @@ fn char_len(s: &str) -> usize {
     s.chars().count()
 }
 
+fn first_nonblank(s: &str) -> usize {
+    s.chars().position(|ch| !ch.is_whitespace()).unwrap_or(0)
+}
+
+fn normal_key_code(key: KeyEvent) -> KeyCode {
+    if !key.modifiers.contains(KeyModifiers::SHIFT) {
+        return key.code;
+    }
+    match key.code {
+        KeyCode::Char('a') => KeyCode::Char('A'),
+        KeyCode::Char('i') => KeyCode::Char('I'),
+        KeyCode::Char('o') => KeyCode::Char('O'),
+        KeyCode::Char('g') => KeyCode::Char('G'),
+        KeyCode::Char('n') => KeyCode::Char('N'),
+        KeyCode::Char('c') => KeyCode::Char('C'),
+        KeyCode::Char('d') => KeyCode::Char('D'),
+        KeyCode::Char('j') => KeyCode::Char('J'),
+        KeyCode::Char('4') => KeyCode::Char('$'),
+        KeyCode::Char('6') => KeyCode::Char('^'),
+        _ => key.code,
+    }
+}
+
+/// Whitespace, word characters, and punctuation form separate motions.
+fn word_kind(ch: char) -> u8 {
+    if ch.is_whitespace() {
+        0
+    } else if ch.is_alphanumeric() || ch == '_' {
+        1
+    } else {
+        2
+    }
+}
+
 fn byte_index(s: &str, char_index: usize) -> usize {
     s.char_indices()
         .nth(char_index)
@@ -869,6 +1053,54 @@ fn byte_index(s: &str, char_index: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vim_insert_motions_and_line_changes_work_with_unicode() {
+        let mut editor = Editor::new("  古い note\nnext 行");
+        editor.handle_key(key('A'));
+        assert_eq!((editor.mode, editor.row, editor.col), (Mode::Insert, 0, 9));
+        editor.handle_key(key('!'));
+        editor.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(editor.lines[0], "  古い note!");
+        editor.handle_key(key('I'));
+        assert_eq!((editor.mode, editor.col), (Mode::Insert, 2));
+        editor.handle_key(key('新'));
+        editor.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(editor.lines[0], "  新古い note!");
+        editor.handle_key(key('J'));
+        assert_eq!(editor.lines, vec!["  新古い note! next 行"]);
+        editor.handle_key(key('u'));
+        assert_eq!(editor.lines, vec!["  新古い note!", "next 行"]);
+        editor.handle_key(key('^'));
+        assert_eq!(editor.col, 2);
+        editor.handle_key(key('w'));
+        assert_eq!(editor.col, 6);
+        editor.handle_key(key('e'));
+        assert_eq!(editor.col, 9);
+        editor.handle_key(key('b'));
+        assert_eq!(editor.col, 6);
+        editor.handle_key(key('D'));
+        assert_eq!(editor.lines[0], "  新古い ");
+        editor.handle_key(key('C'));
+        assert_eq!(editor.mode, Mode::Insert);
+    }
+
+    #[test]
+    fn change_on_empty_line_still_has_an_undo_checkpoint() {
+        let mut editor = Editor::new("");
+        editor.handle_key(key('C'));
+        editor.handle_key(key('x'));
+        editor.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        editor.handle_key(key('u'));
+        assert_eq!(editor.body(), "");
+    }
+
+    #[test]
+    fn shift_modifier_can_start_append_at_line_end() {
+        let mut editor = Editor::new("abc");
+        editor.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::SHIFT));
+        assert_eq!((editor.mode, editor.col), (Mode::Insert, 3));
+    }
 
     #[test]
     fn undo_history_has_a_memory_budget() {

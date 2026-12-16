@@ -5,6 +5,7 @@ mod clipboard;
 mod editor;
 mod fx;
 mod graph;
+mod migration;
 mod theme;
 mod ui;
 mod vault;
@@ -283,14 +284,34 @@ impl App {
 }
 
 fn main() -> io::Result<()> {
+    let arguments: Vec<_> = env::args_os().skip(1).collect();
+    if arguments.first().is_some_and(|arg| arg == "--import") {
+        if arguments.len() != 3 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Usage: notrium --import SOURCE_VAULT NEW_DESTINATION",
+            ));
+        }
+        let report = migration::import_vault(
+            std::path::Path::new(&arguments[1]),
+            std::path::Path::new(&arguments[2]),
+        )?;
+        println!(
+            "Imported {} notes and {} files into {}",
+            report.notes,
+            report.files,
+            report.destination.display()
+        );
+        return Ok(());
+    }
     let mut motion = true;
     let mut vault_path = None;
     let mut theme_override = None;
-    let mut args = env::args_os().skip(1);
+    let mut args = arguments.into_iter();
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             println!(
-                "notrium 0.1.0\n\nUsage: notrium [VAULT_DIR] [--no-motion] [--theme stone|chapelle]\n\nOpen a local folder of Markdown notes. Without a path, the included demo vault opens. Ctrl+T switches themes."
+                "notrium 0.1.0\n\nUsage: notrium [VAULT_DIR] [--no-motion] [--theme stone|chapelle]\n       notrium --import SOURCE_VAULT NEW_DESTINATION\n\nOpen a local folder of Markdown notes. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes."
             );
             return Ok(());
         } else if arg == "--no-motion" {

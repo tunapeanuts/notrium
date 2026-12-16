@@ -374,10 +374,14 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         (
             "EDITOR",
             &[
-                ("i a o", "insert · append · new line"),
+                (
+                    "i a A I o O",
+                    "insert · append at cursor/end · start/above/below",
+                ),
                 ("Esc", "back to Normal"),
-                ("h j k l", "move · 0 $ line ends · gg G top/bottom"),
-                ("x  dd  u", "delete char · delete line · undo"),
+                ("h j k l  w b e", "move by character, line, or word"),
+                ("0 ^ $  gg G", "line start/first text/end · file ends"),
+                ("x dd D C J u", "delete · change to end · join · undo"),
                 ("v  d", "select · delete selection"),
                 ("^S ^P ^G", "save · preview · graph"),
                 (":q  ^O", "back to Home to choose another note"),
