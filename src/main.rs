@@ -618,20 +618,36 @@ mod tests {
             .and_then(|value| value.parse::<usize>().ok())
             .unwrap_or(0);
         let benchmark_preview = env::var("NOTRIUM_BENCH_PREVIEW").as_deref() != Ok("0");
-        let path = env::temp_dir().join(format!(
-            "notrium-perf-{}-{}",
-            std::process::id(),
-            NEXT_TEST.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&path).unwrap();
+        let link_shape = env::var("NOTRIUM_BENCH_LINKS").unwrap_or_else(|_| "cycle".into());
+        let path = loop {
+            let path = env::temp_dir().join(format!(
+                "notrium-perf-{}-{}",
+                std::process::id(),
+                NEXT_TEST.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => break path,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("cannot create benchmark vault: {error}"),
+            }
+        };
         for index in 0..count {
-            let link = if index % 20 == 19 {
-                index - 19
-            } else {
-                index + 1
+            let link = match link_shape.as_str() {
+                "none" => None,
+                "chain" => (index + 1 < count).then_some(index + 1),
+                "hub" => (index != 0).then_some(0),
+                "cycle" => Some(if index % 20 == 19 {
+                    index - 19
+                } else {
+                    index + 1
+                }),
+                _ => panic!("NOTRIUM_BENCH_LINKS must be cycle, none, chain, or hub"),
             };
-            let mut body =
-                format!("# Note {index:04}\n\nA local thought about [[Note {link:04}]].\n");
+            let mut body = format!("# Note {index:04}\n\nA local thought");
+            if let Some(link) = link {
+                body.push_str(&format!(" about [[Note {link:04}]]"));
+            }
+            body.push_str(".\n");
             if index == 0 && body_kb > 0 {
                 body.push_str(
                     &"A long paragraph about an arch and its light.\n".repeat(body_kb * 1024 / 47),
@@ -659,6 +675,13 @@ mod tests {
                     .find(|line| line.starts_with("VmRSS:"))
                     .map(str::to_string)
             });
+        let start = Instant::now();
+        let links = graph::directed_links(&vault);
+        let link_index = start.elapsed();
+        let start = Instant::now();
+        let town = graph::Town::raise(&vault, &links, 3);
+        let town_build = start.elapsed();
+        std::hint::black_box(&town);
         let mut app = App::new(vault, false);
         if env::var("NOTRIUM_BENCH_THEME").as_deref() == Ok("edinburgh") {
             app.theme = ThemeId::Edinburgh;
@@ -670,23 +693,44 @@ mod tests {
         let search = start.elapsed() / 30;
         let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
         let mut frames = Vec::new();
-        for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
+        for (screen, inside) in [
+            (Screen::Vestibule, false),
+            (Screen::Scriptorium, false),
+            (Screen::Cloister, false),
+            (Screen::Cloister, true),
+        ] {
             app.screen = screen;
+            app.in_building = inside;
             app.preview = screen == Screen::Scriptorium && benchmark_preview;
             let start = Instant::now();
-            for _ in 0..10 {
+            terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
+            let first = start.elapsed();
+            let start = Instant::now();
+            for _ in 0..9 {
                 terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
             }
-            frames.push((screen, start.elapsed() / 10));
+            frames.push((screen, inside, first, start.elapsed() / 9));
         }
         eprintln!(
-            "notes={count} body_kb={body_kb} each_kb={each_kb} long_line_kb={long_line_kb} preview={benchmark_preview} cached_body_bytes={cached_body_bytes} resident={resident_kb:?} open={open:?} search={search:?} frames={frames:?}"
+            "notes={count} links={link_shape} body_kb={body_kb} each_kb={each_kb} long_line_kb={long_line_kb} preview={benchmark_preview} cached_body_bytes={cached_body_bytes} resident={resident_kb:?} open={open:?} link_index={link_index:?} town_build={town_build:?} search={search:?} frames={frames:?}"
         );
         fs::remove_dir_all(path).unwrap();
     }
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn graph_test_vault() -> PathBuf {
+        let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
+        let path = env::temp_dir().join(format!(
+            "notrium-graph-test-{}-{}",
+            std::process::id(),
+            NEXT_TEST.fetch_add(1, Ordering::Relaxed)
+        ));
+        migration::import_vault(&source, &path).unwrap();
+        fs::write(path.join("Unlinked fixture.md"), "# Unlinked fixture\n").unwrap();
+        path
     }
 
     #[test]
@@ -820,8 +864,8 @@ mod tests {
 
     #[test]
     fn graph_keys_walk_the_town() {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
-        let mut app = App::new(Vault::open(root).unwrap(), false);
+        let root = graph_test_vault();
+        let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
         app.handle_key(key(KeyCode::Char('g'))).unwrap();
         assert_eq!(app.screen, Screen::Cloister);
         assert!(!app.in_building, "the Graph screen opens on the town plan");
@@ -875,12 +919,13 @@ mod tests {
         app.handle_key(key(KeyCode::Esc)).unwrap();
         assert_eq!(app.screen, Screen::Cloister);
         assert!(!app.in_building);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn the_page_goes_back_into_its_building() {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
-        let mut app = App::new(Vault::open(root).unwrap(), false);
+        let root = graph_test_vault();
+        let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
         let town = app.town();
         let note = *town.buildings[0].notes.last().unwrap();
         app.open_note(note).unwrap();
@@ -908,6 +953,7 @@ mod tests {
             (app.screen, app.in_building, app.selected),
             (Screen::Cloister, false, alone)
         );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

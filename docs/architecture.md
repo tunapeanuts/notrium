@@ -4,6 +4,8 @@
 
 `Vault` が Markdown ファイルの索引と小さな本文を保持し、`Editor` が編集中の行と Undo 履歴を持つ。`App` の状態と描画キャッシュは `main.rs`、キー入力による遷移は `app_input.rs`、保存処理は `app_storage.rs`、端末イベントとタイマーは `app_runtime.rs` に分けた。入力処理とタイマーは端末なしでテストできる。`ui` が各画面を描き、`graph` が WikiLink から建物の配置を作る。編集内容を保存すると通常の `.md` ファイルが更新され、Vault がリンクと更新時刻を反映する。
 
+Graph は `graph.rs` に公開モデルと組み立て、`graph/links.rs` に WikiLink 解決、`graph/topology.rs` に建物への分割、`graph/placement.rs` に街の配置を置く。街の画面は `ui/plan.rs` が描画をまとめ、`ui/plan/layout.rs` が表示領域への配置、`ui/plan/art.rs` が建物と街の人物の点字図案を持つ。描画用の配置と Vault の索引を別の責務として扱う。
+
 描画器は Editor の表示行数と Graph の階数を戻り値で返す。実行ループが描画後に `App` へ反映し、描画器が画面状態を書き換えない。編集欄の色分けはメモ、編集番号、テーマ、行、横スクロール位置、幅をキーに、最大 256 行分の表示用 Span を再利用する。コードブロックの判定と語数も編集番号が変わるまで再利用する。既存の Graph とプレビューのキャッシュも継続して使う。
 
 Vault が保持する本文は最大 8 MiB。収まらないメモは、WikiLink、語数、冒頭の抜粋と検索候補を絞るフィルタだけを持ち、開くときにファイルから本文を読む。検索はフィルタで候補を絞った後、実際の本文で照合するため結果は正確である。共通語が多い検索ではディスクの読み込みが発生する。
@@ -27,6 +29,14 @@ NOTRIUM_BENCH_NOTES=10000 cargo test --release --offline perf_smoke_thousand_not
 NOTRIUM_BENCH_NOTES=1000 NOTRIUM_BENCH_EACH_KB=64 cargo test --release --offline perf_smoke_thousand_notes -- --ignored --nocapture
 NOTRIUM_BENCH_LONG_LINE_KB=512 NOTRIUM_BENCH_PREVIEW=0 cargo test --release --offline perf_smoke_thousand_notes -- --ignored --nocapture
 ```
+
+Graph の計測では `NOTRIUM_BENCH_LINKS=cycle|none|chain|hub` でリンクの形を変えられる。出力はリンク索引と街の構築時間、各画面の初回描画とその後9フレームの平均を分けて表示する。例えば次は孤立ノートが多い Vault の負荷を見る。
+
+```bash
+NOTRIUM_BENCH_NOTES=10000 NOTRIUM_BENCH_LINKS=none cargo test --release --offline perf_smoke_thousand_notes -- --ignored --nocapture
+```
+
+今回の配置処理変更を同じマシンで各1回測ったところ、1万件の街の構築は `cycle` で約39 msから約26 ms、`none` で約108 msから約45 msになった。街を開いた後の1フレームはどちらも約1 ms未満だった。候補の建物と空き区画の集合を使い回し、孤立ノートの配置では候補が必要数に満たない領域を先に数だけで判定した。Graph の静止画18枚は変更前とセル単位で一致した。これらは TestBackend での参考値であり、実端末の描画時間や実 Vault のノート分布は含まない。
 
 このテストは描画と検索を測り、Linux では `/proc/self/status` の常駐メモリ量も表示する。端末への転送と実際のキー入力の遅延は含まない。表示したメモリ量は、Vault の読み込み直後のプロセス全体の値である。実際に使う Vault でも確認が必要。
 
