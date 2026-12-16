@@ -3,6 +3,12 @@ name = "notrium"
 version = "0.1.0"
 edition = "2024"
 description = "An artistic local-first Markdown notebook for the terminal"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/tunapeanuts/notrium"
+readme = "README.md"
+keywords = ["markdown", "notes", "tui", "terminal", "ratatui"]
+categories = ["command-line-utilities", "text-editors"]
 
 [dependencies]
 ratatui = "=0.30.2"

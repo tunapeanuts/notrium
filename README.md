@@ -1,109 +1,137 @@
 # notrium
 
-```text
- ⣀⣀⣤⣴⣷⣄ NOTRIUM
+A local-first Markdown notebook for the terminal, drawn like old European architecture.
 
- A local Markdown notebook, drawn in the terminal.
-```
+[日本語](README.ja.md)
 
-モン・サン＝ミシェルのような落ち着いた西洋建築（夜の暗い花崗岩の壁、羊皮紙のような頁、スレート屋根、海と砂の色）を、執筆に集中できる TUI に取り入れたデモです。止まっている部分はすべて石の色で描き、金色は動く光（差し込む日差し、保存、書いたばかりの文字）にだけ使います。Rust と Ratatui で動き、メモは普通の `.md` ファイルとしてローカルに保存されます。
+![The home screen in the Venice theme: the Grand Canal behind the folder and note lists](docs/images/home-venice.png)
 
-## 起動
+notrium keeps your notes as plain Markdown files in a folder you choose, so any other editor can still read them and an existing Obsidian vault opens as it is.
+It gives that folder a quiet place to write: a Vim-style editor beside a live preview, a graph that turns linked notes into a small town of buildings, and a hand-drawn scene behind the page.
+It is written in Rust with [Ratatui](https://ratatui.rs).
 
-Rust 1.88 以降と True Color 対応ターミナルを使います。
+## Features
 
-```bash
-cargo run --release
-```
+- **Plain files.** Notes are `.md` files in nested folders. notrium reads them recursively and writes them back in place, saving about two-thirds of a second after you stop typing.
+- **Vim-style editing.** Normal, insert and visual modes with the common motions and operators, `:` commands and undo. Lists, numbered lists, tasks and quotes continue onto the next line as they do in VS Code, and `Tab` indents a list item.
+- **A preview set like GitHub's.** Headings, lists, task lists, tables, alerts (`> [!NOTE]` and the rest), code blocks you can copy with one key, and TeX math laid out in terminal characters.
+- **Wiki links and a town-shaped graph.** `[[Note]]` links connect notes. In the Graph, each group of linked notes becomes a building, Baroque, Gothic or Romanesque by how its links are shaped, and notes without links stand in the streets as people and objects. Enter a building to see its notes as its doorway, windows, statues and columns, with their links and backlinks beside it.
+- **Search.** Fuzzy search on titles, and substring search through every note's text.
+- **Daily calendar.** Show any folder as a month calendar. Notes named by date (`2026-06-15.md`) are marked on it, and choosing an empty day creates that day's note.
+- **Local Git backups.** Optionally commit the vault's Markdown to Git a little while after you stop writing. Nothing is ever pushed.
+- **Obsidian import.** Copy a vault, with its attachments and `.obsidian` settings, into a new folder without changing a byte.
+- **Three themes.** Mont-Saint-Michel at dusk, Edinburgh on a summer evening, and Venice under thin cloud, each with its own colours, header mark and scenes. The motion is slow and calm, and `--no-motion` turns it off.
 
-引数を省略すると、同梱の `demo-vault/` を開きます。デモには、Graph の町にバロック・ゴシック・ロマネスクの建物と、リンクのないメモの人の姿が立つようにメモが入っています。既存の Markdown フォルダを開くにはパスを渡します。フォルダがない場合は作成されます。
+## Screens
 
-```bash
-cargo run --release -- ~/Documents/notes
-cargo run --release -- ~/Documents/notes --no-motion
-cargo run --release -- ~/Documents/notes --theme edinburgh
-```
+![The editor with the Markdown source on the left and its preview on the right](docs/images/editor.png)
 
-実行ファイルは `target/release/notrium` です。ターミナルは 43 × 14 以上を推奨します。
-
-### Obsidian の Vault を使う
-
-既存の Vault はそのまま指定して開けます。Notrium で保存すると、指定した Vault 内の Markdown ファイルが更新されます。
-
-```bash
-cargo run --release -- "$HOME/Documents/Obsidian Vault"
-```
-
-元の Vault を残して移行する場合は、新しい保存先へ取り込めます。Markdown の階層、画像などの添付ファイル、`.obsidian` の設定ファイルを内容を書き換えずにコピーし、取り込み後に Markdown を読み込めることを確認します。保存先はまだ存在しないディレクトリにしてください。元データにシンボリックリンクや特殊ファイルがある場合は取り込みを中止します。
-
-```bash
-cargo run --release -- --import "$HOME/Documents/Obsidian Vault" "$HOME/Documents/notrium-vault"
-cargo run --release -- "$HOME/Documents/notrium-vault"
-```
-
-Notrium は `.obsidian` の設定を使わず、添付ファイルを画面内に表示しません。`[[ノート名]]` とフォルダ付きの WikiLink は Graph で参照できます。Markdown 内のリンクや埋め込み記法はコピー時に変換しません。
-
-### ローカル Git バックアップ
-
-Editor のノーマルモードで `:backup on` を実行すると、その Vault の Git バックアップを有効にします。Vault 自体に `.git` があれば履歴を引き継ぎ、なければ Vault をルートとするリポジトリを作って初回スナップショットをコミットします。アプリ本体のリポジトリ内にある Vault では有効化できません。コミットは Vault に保存した Markdown だけを対象とし、他のステージ済み変更には触れません。`push` は自動実行しません。
-
-保存が止まってから既定では 2 分後にコミットし、通常終了時にも未コミット分を記録します。`:backup interval 5m` のように `s`（秒）、`m`（分）、`h`（時間）を指定できます（10 秒～24 時間）。`:backup now` は即時コミット、`:backup status` は状態表示、`:backup off` は停止です。設定と未処理の保存一覧は Vault の `.notrium/` に保存します。
-
-### Daily カレンダー
-
-Home で `Daily` などのフォルダを選んで `c` を押すと、そのフォルダだけカレンダー表示になります。もう一度 `c` を押すと通常の Notes 一覧に戻ります。表示方法は Vault ごとに保存されます。`2025-06-15.md` のような日付名のメモに印が付き、`Enter` で開けます。空の日は `Enter` で同じフォルダに `YYYY-MM-DD.md` を作成します。日付でない名前のメモも Notes 一覧で引き続き見られます。
-
-## 画面と操作
-
-| 画面 | 操作 |
+| The town plan of a vault | Inside a building |
 | --- | --- |
-| Home | `j/k` 選ぶ、`h/l` または `Tab` で Folders と Notes を行き来、`Enter` フォルダを決める・メモを開く、`c` 選択フォルダの Calendar / Notes を切り替える、`n` 新規、`/` 検索、`r` 最後に編集したメモ、`2` 書いていたメモに戻る、`g` Graph、`q` 終了 |
-| Calendar | `h/l` 前日・翌日、`j/k` 前週・翌週、`[` / `]` 前月・翌月、`T` 今日、`Enter` その日のメモを開く（なければ作成）、`c` Notes 一覧に戻す |
-| Editor | `i/a` 入力・追記、`A` 行末から入力、`I` 最初の文字から入力、`o/O` 下・上に行を開く、`Esc` ノーマル、`h j k l` 移動、`w/b/e` 単語移動、`0/^/$` 行頭・最初の文字・行末、`gg/G` 先頭・末尾、`x/dd/D` 文字・行・行末まで削除、`C` 行末まで変更、`J` 次の行を結合、`v` 選択、`u` Undo |
-| Editor | `Ctrl+S` 保存、`Ctrl+N` 新規、`Ctrl+P` プレビュー、`Ctrl+O` Home に戻る、`Ctrl+G` Graph、`Ctrl+B` 書いているメモの建物に戻る、`/` 全文検索 |
-| コピー | ノーマルモードの `yc` でコードブロックの中身、`yy` で今の行、ビジュアルモードの `y` で選んだ範囲をクリップボードへ |
-| Markdown 入力 | Insert モードの `Enter` でリスト・番号付きリスト・タスク・引用を次の行に続ける（空の項目でもう一度 `Enter` を押すとリストを抜ける）、`Tab` / `Shift+Tab` でリスト項目を一段下げる・戻す、マーカーの直後の `Backspace` でマーカーをまとめて消す、`Shift+Enter` または `Alt+Enter` でただの改行 |
-| コマンド | `:w` 保存、`:q` Home、`:wq` 保存して終了、`:delete` 削除確認、`:graph` Graph、`:building`（`:b`）書いているメモの建物に戻る、`:backup on/off/now/status` Git バックアップ、`:backup interval 5m` 頻度変更 |
-| Graph（町の地図） | `h/j/k/l` 隣の建物や人・物を選ぶ（矢印でも可）、`H/J/K/L` 人・物を飛ばして隣の建物を選ぶ、`Tab` 次の建物（大きい順）、`g/G` 最初・最後の建物、`Enter` 選んだ建物に入る（人・物ならそのメモを開く）、`2` 書いていたメモに戻る、`1` Home、`Esc` 来た画面に戻る |
-| Graph（建物の中） | `h/l` 左右の部材へ、`k/j` 上の階・下の階へ、`Tab` 次の建物に移る、`g/G` 最初・最後の部材、`Enter` 選んだメモを開く、`Esc` 町の地図に戻る |
+| ![The Graph as a town plan: buildings for groups of linked notes, small figures for notes without links](docs/images/graph-town.png) | ![A Romanesque building whose windows and doorway are notes, with the chosen note's links beside it](docs/images/graph-building.png) |
 
-Home と Graph の画面では `1` `2` `3` で上部のタブ（Home・Editor・Graph）を切り替えられます。`2` は、Graph でほかのメモを選んでいても、書いていたメモにカーソル位置もそのままで戻ります。Home では左の Folders でフォルダを選ぶと、右の一覧がそのフォルダのメモに変わります。Folders には、すべてのメモ（All notes）、保管庫の一番上の階層のフォルダ、どのフォルダにも入っていないメモ（Unfiled）が、メモの数と一緒に並びます。幅の狭い画面では、操作中の側だけが表示されます。Editor にはメモの一覧を置かず、記述欄とプレビューだけで画面の幅を使います。ほかのメモを開くときは、`:q` か `Ctrl+O` で Home に戻って選びます。Editor では VS Code の Markdown 拡張機能のように入力を補います。`- hoge` の行末で `Enter` を押すと次の行が `- ` で始まり、`1. ` の次は `2. `、`- [x] ` の次は空の `- [ ] `、`> ` の次は `> ` になります。行の途中で押すと、カーソルの後ろの文字が新しい項目に移ります。何も書いていない項目でもう一度 `Enter` を押すとマーカーが消えてリストを抜け、字下げした項目なら一段外に出ます。`Tab` で項目を上の項目の下に入れ（上の項目の文字の位置にそろえます）、`Shift+Tab` で戻します。番号付きリストの番号は、項目を足したり段を変えたりするたびに振り直されます。ノーマルモードの `o` と `O` も同じようにマーカーを続けます。リストでない行は字下げだけを引き継ぎ、コードブロックの中ではリストの補助は働きません。どの画面でも `?` でヘルプを表示できます。変更は約 650 ms 操作が止まった後に自動保存され、画面移動や終了時にも保存されます。保存までの残り時間は下部のゲージに表示され、保存すると下部の帯に金色の光が走ります。
+## Themes
 
-## テーマ
+| `stone` | `edinburgh` | `venice` |
+| --- | --- | --- |
+| ![Mont-Saint-Michel at dusk across the bay](docs/images/home-stone.png) | ![Edinburgh Castle on its crag above the evening town](docs/images/home-edinburgh.png) | ![The Grand Canal in Venice with the dome of the Salute](docs/images/home-venice.png) |
 
-モンサンミッシェルと海の `stone`、夕暮れのエディンバラ城と旧市街の `edinburgh`、薄雲のかかった晴れの日のベネチアの大運河の `venice` を切り替えられます。Home と Graph では `t`、どの画面でも `Ctrl+T` を押すと、この順に切り替わります。選択は保管庫の `.notrium/theme` に保存されます。起動時だけ指定したい場合は `--theme stone`、`--theme edinburgh`、`--theme venice` のいずれかを使います。背景意匠と配色、左上のロゴはテーマごとに切り替わり、Markdown ファイルの内容には影響しません。`edinburgh` の Home には、黒い岩山の上の城、足元の庭園の木々とゴシックの尖塔、右手前の時計塔、その下に広がる砂岩の町並みが夕日の中に描かれます。町は日陰に沈み、ところどころの窓に明かりが灯ります。時計塔の時計は今の時刻を指し、城の旗が風に揺れます。Editor では、左下に城と岩山、右に時計塔が淡い線で描かれます。`venice` の Home には、両岸の館が奥へ向かって狭まる大運河と、その先にそびえるサルーテ聖堂の白い円屋根、税関の塔の金の球が描かれます。緑の水面には水上タクシーとその航跡、ヴァポレット、ゴンドラ、紅白の係留杭が浮かび、左岸の館にはベネチアの旗が揺れます。Editor では、右下にサルーテ聖堂、左下にゴンドラが淡い線で描かれます。
+Press `t` on the Home and Graph screens, or `Ctrl+T` anywhere, to move to the next theme.
+The choice is saved in the vault, and `--theme` sets one for a single session.
 
-## 動き
+## Install
 
-- 画面を切り替えると、中央から光が広がるように次の画面が現れ、タブの下線が滑って移動します。
-- 左上のロゴは、点字で描いたモン・サン＝ミシェルの印と、字を詰めた太字の `NOTRIUM` の 1 行です。色は Home の夕暮れの景色に合わせています。印は Home の山と同じく左から光が当たり、暖かい石の色から尖塔の向こうの青灰色の影へ移ります。文字は夕空の色で、左の頭上の青灰色から、右の地平線の淡い茜色へ移ります。ロゴは動かず、どの画面でも本文の高さを取りません。
-- Home は画面全体が、夕暮れのモン・サン＝ミシェルを堤道から眺めた景色です。水平線の上、中央より少し左に山が立ちます。左手前の草地から山の足元へ、遠くなるほど細くなる砂の道が延びます。道の右側は静かな水面で、空と横に長い雲と山が上下反転して映ります。空と水は点を使わず、半マスごとの色で描きます。暗い端末でもはっきり見えるよう、空・水・草地は明るめの色にしています。山は明るい夕空を背にした青灰色のかたまりとして塗り、その上に日の当たる壁を点字で描きます。山の映り込みは、そのかたまりの影と、山の点字を上下反転して暗くした点です。点は数段おきに途切れて水面らしく見えます。映り込みの点は動かず、動くのは雲と水面のかすかな光の筋の色だけで、しかもごくゆっくりなので、ちらつきません。Folders とメモの一覧は水面の上に浮かび、一覧の上には山の映り込みが見えます。一覧は画面の高さの半分ほどに収まり、長いときはスクロールします。画面が小さいときは景色を省きます。
-- Graph を開くと、まず保管庫が町の地図として上から見えます。リンクでつながったメモどうしが 1 つの建物にまとまり、建物は城壁に囲まれた町のあちこちに、正面の縮小版（ゴシックは尖塔と破風、バロックはドームと両翼、ロマネスクは低い切妻と塔）として立ちます。建物はメモが多いほど大きく描かれます。1 つの建物に入るメモは 30 件までです。それより大きくつながったメモは、リンクの密なまとまりごとに何棟かに分かれます。リンクの集まる建物に入りきらなかったメモは、その横の別館（annex）に入ります。違う建物のメモどうしにリンクがあると、2 つの建物の入口の間に点線の小道が通り、リンクの多い建物どうしほど近くに建ちます。リンクのないメモは、建物の間の空き地に立つ人や木、街灯、屋台、ベンチ、井戸などの小さな姿になり、同じフォルダのものどうしが近くに集まります。地図に出る名前は建物のものだけで、人や物の名前は選んだときだけ出ます。選んだ建物や人・物は金色に、その建物から出る道と道の先の建物は明るく描かれます。町は全体が 1 画面に収まるように描かれ、地図は動きません。町が大きいときは縮めて描き、建物の絵を小さく、人や物を 1 文字に、名前を短くします。重なる名前は省きますが、選んだ建物の名前はいつも全部出ます。端末が極端に小さく、縮めても収まらないときだけ、選んだ建物が中央に来るように地図が動き、続きのある方向の端に ◂ ▸ ▴ ▾ が出ます。右の Building 欄には、建物の様式とメモの数、道の行き先とリンクの数、建物の中のメモの一覧が出ます。人や物を選んだときは、そのメモのフォルダと書き出しが出ます。
-- 建物を選んで `Enter` を押すと、地図の上の縮小版が正面の大きさまで広がりながら町が暗くなり、続いて建物の正面が暗がりから浮かび上がります。`Esc` で町に戻るときは、その逆に正面が暗くなり、縮小版が地図の上の元の場所まで縮みます。正面では、メモが建物の部材になります。部材を選んで開いたメモからは、`Ctrl+B` か `:b` でその建物に戻れます。メモのページがその部材の場所まで縮んで収まり、建物が暗がりから浮かび上がります。リンクのないメモなら、地図の上のその人や物のところに戻ります。部材の種類は、そのメモのリンクの数で決まります。建物の中で最もリンクの多いメモは扉口、リンクが 2 本以上のメモは窓（3 本以上は大きな窓）、1 本だけのメモは壁龕に立つ彫像、リンクのないメモは柱になります。近いメモほど扉口の近くに置かれます。
-- 建物の様式は、つながり方の形で決まります。1 つのメモを中心に多くのメモが集まる形はバロック（左右対称に広がり、中央が一段高く、ドームと頂塔、ペディメントの付いた窓、欄干と壺飾り、渦巻きの装飾）になります。メモが鎖のように続く形はゴシック（中央の塔とその両脇に段々に下がる区画、尖頭アーチ、控え壁の小尖塔、各区画の破風、中央の尖塔）になります。その中間や小さなまとまりはロマネスク（半円アーチ、軒下の小アーチの帯、低い切妻と十字架）になります。リンクのないメモにリンクを張ると、その人や物は町の建物に組み込まれます。
-- 選んだメモの部材は金色に、リンクでつながるメモの部材は白く光ります。選んだメモの名前はその部材の下に、建物の名前は上の線に出ます。建物が画面より広いときは、選んだメモが中央に来るように滑らかに横へ動きます。右の Details には、選んだメモがどの建物のどの部材か、リンクとバックリンク、冒頭の文章が出ます。
-- Editor と Graph は、箱を並べる代わりに建物の正面のように描かれます。上の線（コーニス）に各区画の名前が入り、区画の間に細い柱が立ち、下の線（台座）に文字数や凡例が入ります。中心の区画だけが少し明るく、幅の広い画面では Editor の本文が中央に寄ります。
-- Editor では、モードごとに本文の上下の線とカーソル行の色が変わり、カーソルの形も変わります（Normal はブロック、Insert は縦棒）。入力した文字は一瞬金色に光ってから落ち着きます。
-- プレビューは GitHub の Markdown プレビューと同じ組み方で、色だけがこのアプリの色です。見出し 1 は朱色の太字で、下に細い横線が引かれます。見出し 2 は砂色の太字、見出し 3 以下は青灰色の太字で、横線はありません。リストは「•」「◦」「▪」の印で、折り返した行も頭がそろいます。チェックボックスは「☐」「☑」で、済んだ項目も打ち消し線は付けません。引用は左の縦棒と少し暗い文字です。インラインのコードは左右に半マスの余白がある明るい地の上に置かれ、途中で改行されません。コードブロックは明るい地の箱に入り、上の段の左に言語名、右にコピーの印「❐」が出ます。`yc` でコピーされるブロック（カーソルのあるブロック、なければ次のブロック、それもなければ最後のブロック）には「❐ yc copy」と表示されます。コピーは WSL では `clip.exe`、macOS では `pbcopy`、Linux では `wl-copy` か `xclip` か `xsel` を使い、あわせて端末のクリップボード機能（OSC 52）にも送ります。数式は `$…$`（GitHub の `` $`…`$ `` も可）と、`$$` で挟んだ行や ```` ```math ```` のブロックに書けます。行の中の数式は、ギリシャ文字や記号、上付き・下付きの文字を使って 1 行に組みます。独立した数式は、分数を横線の上下に積み、Σ や lim の添字を上下に置き、行列や `cases`・`aligned` を列にそろえ、大きな括弧を中身の高さに合わせます。`$5 and $10` のような金額は数式にしません。GitHub の注意書き `> [!NOTE]`、`> [!TIP]`、`> [!IMPORTANT]`、`> [!WARNING]`、`> [!CAUTION]` は、種類ごとの色の縦棒と印付きの見出しで表示します。区切り線は太い線です。表はすべてのセルが細い罫線で囲まれ、見出し行は太字です。寄せ方を指定していない列の見出しは中央に置かれ、`:--` `:-:` `--:` で左・中央・右を指定できます。本文の行は 1 行おきに地の色が変わります。1 行は最大 88 文字で、日本語は句読点が行頭に来ないように折り返します。プレビューの表示位置は、エディタで見ている行に合わせて動きます。
-- Editor の本文の背景には、湾の景色が薄く描かれます。左上にはモン・サン＝ミシェルとその水面の映り込みがあります。山は左から光が当たる建物の塊として描かれ、正面の壁は明るく、奥へ向かう側面は影になり、屋根やテラスはその中間の濃さです。岩山、ふもとの村の家々、城壁と塔、段々に積み上がる修道院、控え壁の並ぶラ・メルヴェイユ、尖塔が見えます。右下では手こぎボートがゆっくり行き来し、こぎ手が体を傾けてオールをこぐと、オールを水から上げた所に小さな波紋が広がります。波はボートの周りにだけ、暗がりからゆっくり浮かんでは消えます。ほかの余白は静かな水面のままです。点滅する光はありません。文字は常に景色より手前に描かれ、景色は空いている所にだけ見えます。
-- `--no-motion` を付けるとすべての動きを止めます（背景の景色は止まった状態で表示されます）。
-
-## このデモでできること
-
-- 既存フォルダ内の Markdown を再帰的に読み込み、作成・編集・削除する
-- ファイル名のあいまい検索と、本文の部分一致検索を使う
-- 見出し・リスト・WikiLink の色分けと、GitHub と同じ組み方のプレビュー（表を含む）を使う
-- `[[ノート名]]` の実際のリンクから、建物と道の立つ町の地図を Graph に描き、建物に入るとメモを部材とする正面を描き、リンクとバックリンクを Details に表示する
-- 画面切替、選択、保存などをアニメーションで示し、`--no-motion` で止める
-
-Vim 操作と Markdown プレビューは主要操作に絞った実装です。外部で変更されたファイルの自動再読込、完全な Vim 互換、画像の表示はまだありません。数式は TeX の主な書き方に対応しますが、端末の文字で組むため、複雑な式は簡略な形になります。
-
-## 開発
-
-構成、計測方法、残る改善候補は [設計と性能の記録](docs/architecture.md) にまとめています。
-変更を提案する際の確認手順は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
+You need Rust 1.88 or newer and a terminal with 24-bit colour.
+The scenes are drawn partly in Braille dots, so the terminal font should include Braille patterns, as most monospace fonts do.
+notrium works in a terminal of 43 × 14 cells or more, and shows the full scenes from 60 × 20.
 
 ```bash
-cargo test --offline
-cargo fmt --check
+cargo install --git https://github.com/tunapeanuts/notrium
 ```
+
+To build from a checkout instead:
+
+```bash
+git clone https://github.com/tunapeanuts/notrium
+cd notrium
+cargo build --release    # the binary is target/release/notrium
+```
+
+## Usage
+
+```bash
+notrium ~/notes                   # open a folder of notes; it is created if missing
+notrium ~/notes --theme venice    # start in a theme: stone, edinburgh or venice
+notrium ~/notes --no-motion       # no animation
+```
+
+notrium has three screens, Home, Editor and Graph, shown as tabs along the top.
+`?` shows the keys for the screen you are on.
+
+| Where | Keys |
+| --- | --- |
+| Home | `j` `k` move, `h` `l` or `Tab` switch between folders and notes, `Enter` open, `n` new note, `/` search, `r` the last note you edited, `c` show the folder as a calendar, `g` Graph, `t` theme, `q` quit |
+| Editor, normal mode | `i` `a` `I` `A` `o` `O` start writing, `h` `j` `k` `l` `w` `b` `e` `0` `^` `$` `gg` `G` move, `x` `dd` `D` `C` `J` edit, `v` select, `u` undo, `yy` copy the line, `yc` copy a code block |
+| Editor, any mode | `Esc` normal mode, `Ctrl+S` save, `Ctrl+P` preview, `Ctrl+O` Home, `Ctrl+G` Graph, `Ctrl+B` back to this note's building, `Ctrl+N` new note |
+| Editor commands | `:w` save, `:q` Home, `:wq` save and quit, `:delete` delete the note, `:graph` Graph, `:b` this note's building, `:backup` Git backups |
+| Graph | `h` `j` `k` `l` or the arrows choose, `H` `J` `K` `L` buildings only, `Tab` next building, `Enter` go into a building or open a note, `Esc` back out |
+| Calendar | `h` `l` day, `j` `k` week, `[` `]` month, `T` today, `Enter` open or create the day's note, `c` back to the note list |
+
+On Home and Graph, `1`, `2` and `3` switch tabs, and `2` returns to the note you were writing with the cursor where you left it.
+Copying uses `clip.exe` on WSL, `pbcopy` on macOS and `wl-copy`, `xclip` or `xsel` on Linux, and is also sent to the terminal as an OSC 52 sequence.
+
+### Obsidian vaults
+
+An Obsidian vault opens directly: pass its folder, and notrium edits its Markdown files in place.
+To try notrium on a copy instead, import the vault into a folder that does not exist yet:
+
+```bash
+notrium --import "$HOME/Documents/Obsidian Vault" "$HOME/notes"
+notrium "$HOME/notes"
+```
+
+The import copies the Markdown, attachments and `.obsidian` settings unchanged, then checks that the copy reads back.
+It stops if the source contains symbolic links or special files.
+notrium itself does not use the `.obsidian` settings or show attachments, and it leaves links and embeds in the Markdown as written.
+
+### Git backups
+
+In the editor's normal mode, `:backup on` starts backing up the vault with Git.
+If the vault is already a Git repository its history is kept; otherwise notrium creates one at the vault's root and commits a first snapshot.
+The repository has to start at the vault's own folder, so a vault inside another repository cannot be backed up.
+After that it commits the Markdown you saved two minutes after you stop writing, and again when you quit.
+It commits only the notes it saved, leaves anything else you have staged alone, and never pushes.
+
+| Command | Does |
+| --- | --- |
+| `:backup on`, `:backup off` | start or stop backups |
+| `:backup now` | commit now |
+| `:backup status` | show the state of backups |
+| `:backup interval 5m` | wait 5 minutes instead; `s`, `m` and `h` work, from 10 seconds to 24 hours |
+
+### What notrium writes in the vault
+
+Besides your notes, notrium keeps a `.notrium/` folder in the vault, with the theme, which folders show as calendars, the backup settings, and the saves still waiting for a backup commit.
+Delete it to return to the defaults.
+
+## Limits
+
+- Files changed by another program while notrium is open are not reloaded.
+- The Vim emulation covers the common commands, not all of Vim.
+- Images are not shown.
+- Math is drawn with terminal characters, so complex formulas are simplified.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run before a pull request, and [the architecture and performance notes](docs/architecture.md) (in Japanese) for how the code is laid out.
+
+## License
+
+Licensed under either of
+
+- [Apache License, Version 2.0](LICENSE-APACHE)
+- [MIT license](LICENSE-MIT)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
