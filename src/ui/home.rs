@@ -96,7 +96,7 @@ fn draw_calendar(frame: &mut Frame, area: Rect, app: &App, folders: &[(Folder, u
     let folder = &chosen_folder(app, folders).0;
     let block = home_pane(folder.label(), "▦", !app.home_on_folders);
     let inner = block.inner(area);
-    let dates = calendar::index(&app.vault, folder);
+    let dates = app.calendar_cache.get(&app.vault, folder);
     let selected = app.calendar_date;
     let first = calendar::grid_start(selected);
     let today = calendar::today();
@@ -292,7 +292,7 @@ fn draw_folders(
         list_area,
         &mut state,
     );
-    let words: usize = app.vault.notes.iter().map(|note| note.words()).sum();
+    let words = app.vault.total_words();
     frame.render_widget(
         Line::from(vec![
             Span::styled(format!("{words}"), Style::new().fg(IVORY).bold()),

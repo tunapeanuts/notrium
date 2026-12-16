@@ -174,7 +174,9 @@ impl App {
             Ok(()) => {
                 self.settings = settings;
                 if calendar {
-                    self.calendar_date = calendar::index(&self.vault, folder)
+                    self.calendar_date = self
+                        .calendar_cache
+                        .get(&self.vault, folder)
                         .keys()
                         .next_back()
                         .copied()
@@ -193,7 +195,9 @@ impl App {
         let vault::Folder::Named(name) = folder else {
             return Ok(());
         };
-        if let Some(&index) = calendar::index(&self.vault, folder)
+        if let Some(&index) = self
+            .calendar_cache
+            .get(&self.vault, folder)
             .get(&self.calendar_date)
             .and_then(|notes| notes.first())
         {
@@ -464,7 +468,9 @@ impl App {
             self.home_selected = 0;
             let folder = self.home_folder().0;
             if self.calendar_for(&folder) {
-                self.calendar_date = calendar::index(&self.vault, &folder)
+                self.calendar_date = self
+                    .calendar_cache
+                    .get(&self.vault, &folder)
                     .keys()
                     .next_back()
                     .copied()

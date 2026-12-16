@@ -1,53 +1,99 @@
-//! WikiLink resolution for the town.
+//! Resolved WikiLinks and reverse links for the town and its details pane.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 use crate::vault::Vault;
 
-/// Every resolved wiki link in the vault as `(from, to)`, without self-links.
-pub fn directed_links(vault: &Vault) -> Vec<(usize, usize)> {
-    let mut index = HashMap::new();
-    for (i, note) in vault.notes.iter().enumerate() {
-        index.entry(link_key(&note.title)).or_insert(i);
-        let path = note
-            .path
-            .with_extension("")
-            .to_string_lossy()
-            .replace('\\', "/");
-        index.entry(link_key(&path)).or_insert(i);
-        if let Some(stem) = note.path.file_stem() {
-            index.entry(link_key(&stem.to_string_lossy())).or_insert(i);
-        }
-    }
-
-    let mut links = HashSet::new();
-    for (from, note) in vault.notes.iter().enumerate() {
-        for link in &note.links {
-            let key = link_key(link);
-            let target = index.get(&key).copied().or_else(|| {
-                key.rsplit('/')
-                    .next()
-                    .and_then(|basename| index.get(basename).copied())
-            });
-            if let Some(to) = target.filter(|&to| to != from) {
-                links.insert((from, to));
-            }
-        }
-    }
-    let mut links: Vec<_> = links.into_iter().collect();
-    links.sort_unstable();
-    links
+#[derive(Default)]
+pub struct LinkIndex {
+    targets: HashMap<String, usize>,
+    pub links: Rc<Vec<(usize, usize)>>,
+    incoming: Vec<Vec<usize>>,
 }
 
-/// Whether the wiki link text `link` resolves to a note in the vault.
-pub fn resolves(vault: &Vault, link: &str) -> bool {
-    let key = link_key(link);
-    let basename = key.rsplit('/').next().unwrap_or(&key).to_string();
-    vault.notes.iter().any(|note| {
-        let path = link_key(&note.path.with_extension("").to_string_lossy());
-        let title = link_key(&note.title);
-        title == key || path == key || title == basename
-    })
+impl LinkIndex {
+    pub fn new(vault: &Vault) -> Self {
+        let mut targets = HashMap::new();
+        let mut by_title: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut by_path: HashMap<String, Vec<usize>> = HashMap::new();
+        for (index, note) in vault.notes.iter().enumerate() {
+            let title = link_key(&note.title);
+            let path = link_key(&note.path.with_extension("").to_string_lossy());
+            targets.entry(title.clone()).or_insert(index);
+            targets.entry(path.clone()).or_insert(index);
+            by_title.entry(title).or_default().push(index);
+            by_path.entry(path).or_default().push(index);
+        }
+
+        let mut links = HashSet::new();
+        let mut incoming = vec![Vec::new(); vault.notes.len()];
+        for (from, note) in vault.notes.iter().enumerate() {
+            for link in &note.links {
+                let key = link_key(link);
+                let target = targets.get(&key).copied().or_else(|| {
+                    key.rsplit('/')
+                        .next()
+                        .and_then(|basename| targets.get(basename).copied())
+                });
+                if let Some(to) = target.filter(|&to| to != from) {
+                    links.insert((from, to));
+                }
+
+                // A title can occur in more than one folder. Keep the
+                // existing backlinks behaviour: each matching note lists
+                // the source, even though a Graph edge chooses one target.
+                let backlink_key = link
+                    .trim_end_matches(".md")
+                    .replace('\\', "/")
+                    .to_lowercase();
+                let candidates = if backlink_key.contains('/') {
+                    by_path.get(&backlink_key)
+                } else {
+                    by_title.get(&backlink_key)
+                };
+                if let Some(candidates) = candidates {
+                    for &to in candidates {
+                        if to != from {
+                            incoming[to].push(from);
+                        }
+                    }
+                }
+            }
+        }
+        for sources in &mut incoming {
+            sources.sort_unstable();
+            sources.dedup();
+        }
+        let mut links: Vec<_> = links.into_iter().collect();
+        links.sort_unstable();
+        Self {
+            targets,
+            links: Rc::new(links),
+            incoming,
+        }
+    }
+
+    pub fn resolves(&self, link: &str) -> bool {
+        let key = link_key(link);
+        self.targets.contains_key(&key)
+            || key
+                .rsplit('/')
+                .next()
+                .is_some_and(|name| self.targets.contains_key(name))
+    }
+
+    pub fn incoming(&self, note: usize) -> &[usize] {
+        self.incoming.get(note).map(Vec::as_slice).unwrap_or(&[])
+    }
+}
+
+/// Every resolved WikiLink as `(from, to)`, without self-links.
+#[cfg(test)]
+pub fn directed_links(vault: &Vault) -> Vec<(usize, usize)> {
+    LinkIndex::new(vault).links.as_ref().clone()
 }
 
 pub(super) fn link_key(link: &str) -> String {

@@ -1,6 +1,8 @@
-use super::{Ornament, PLOT, ROOMS, Style, Town, directed_links, distance, footprint, link_key};
+use super::{
+    LinkIndex, Ornament, PLOT, ROOMS, Style, Town, directed_links, distance, footprint, link_key,
+};
 use crate::vault::Vault;
-use std::{collections::HashSet, path::PathBuf};
+use std::{collections::HashSet, fs, path::PathBuf};
 
 #[test]
 fn wiki_links_resolve_aliases_headings_and_extensions() {
@@ -27,6 +29,35 @@ fn links_join_distinct_notes_once() {
     unique.sort_unstable();
     unique.dedup();
     assert_eq!(unique.len(), links.len());
+}
+
+#[test]
+fn link_index_preserves_incoming_links_and_resolves_titles_and_paths() {
+    let root = std::env::temp_dir().join(format!("notrium-links-{}", std::process::id()));
+    fs::create_dir_all(root.join("Architecture")).unwrap();
+    fs::write(root.join("Architecture/Gothic.md"), "# Gothic\n").unwrap();
+    fs::write(
+        root.join("Index.md"),
+        "[[Architecture/Gothic|Gothic]] [[Gothic]]\n",
+    )
+    .unwrap();
+    let vault = Vault::open(root.clone()).unwrap();
+    let target = vault
+        .notes
+        .iter()
+        .position(|note| note.title == "Gothic")
+        .unwrap();
+    let source = vault
+        .notes
+        .iter()
+        .position(|note| note.title == "Index")
+        .unwrap();
+    let links = LinkIndex::new(&vault);
+    assert_eq!(links.incoming(target), &[source]);
+    assert!(links.resolves("Architecture/Gothic"));
+    assert!(links.resolves("Gothic"));
+    assert!(!links.resolves("Missing"));
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

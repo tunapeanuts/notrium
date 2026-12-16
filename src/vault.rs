@@ -1,5 +1,6 @@
 //! Plain Markdown notes stored directly in a local directory.
 
+use std::cell::{Ref, RefCell};
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -134,7 +135,12 @@ pub struct Vault {
     pub notes: Vec<Note>,
     /// Changes when a note is added, removed, or its WikiLinks change.
     pub link_revision: u64,
+    /// Changes whenever saved note metadata can affect Home or Calendar.
+    pub notes_revision: u64,
     cached_body_bytes: usize,
+    total_words: usize,
+    recent_cache: RefCell<Option<Vec<usize>>>,
+    folders_cache: RefCell<Option<Vec<(Folder, usize)>>>,
 }
 
 impl Vault {
@@ -145,11 +151,16 @@ impl Vault {
         let mut cached_body_bytes = 0;
         scan_directory(&root, &root, &mut notes, &mut cached_body_bytes)?;
         notes.sort_by(|a, b| a.path.cmp(&b.path));
+        let total_words = notes.iter().map(Note::words).sum();
         Ok(Self {
             root,
             notes,
             link_revision: 0,
+            notes_revision: 0,
             cached_body_bytes,
+            total_words,
+            recent_cache: RefCell::new(None),
+            folders_cache: RefCell::new(None),
         })
     }
 
@@ -167,6 +178,10 @@ impl Vault {
         self.cached_body_bytes
     }
 
+    pub fn total_words(&self) -> usize {
+        self.total_words
+    }
+
     /// Top-level folders and how many notes each holds, sorted by name.
     pub fn collections(&self) -> Vec<(String, usize)> {
         let mut counts = std::collections::BTreeMap::new();
@@ -181,6 +196,9 @@ impl Vault {
     /// The folders the home screen offers, with how many notes each holds:
     /// every note, each top-level folder, then the unfiled notes if any.
     pub fn folders(&self) -> Vec<(Folder, usize)> {
+        if let Some(folders) = self.folders_cache.borrow().as_ref() {
+            return folders.clone();
+        }
         let mut folders = vec![(Folder::All, self.notes.len())];
         folders.extend(
             self.collections()
@@ -195,13 +213,15 @@ impl Vault {
         if unfiled > 0 && unfiled < self.notes.len() {
             folders.push((Folder::Unfiled, unfiled));
         }
+        *self.folders_cache.borrow_mut() = Some(folders.clone());
         folders
     }
 
     /// The notes in `folder`, most recently modified first.
     pub fn notes_in(&self, folder: &Folder) -> Vec<usize> {
-        self.recent()
-            .into_iter()
+        self.recent_order()
+            .iter()
+            .copied()
             .filter(|&index| match folder {
                 Folder::All => true,
                 Folder::Named(name) => self.notes[index].collection().as_deref() == Some(name),
@@ -212,14 +232,21 @@ impl Vault {
 
     /// Note indices, most recently modified first.
     pub fn recent(&self) -> Vec<usize> {
-        let mut order: Vec<usize> = (0..self.notes.len()).collect();
-        order.sort_by(|&a, &b| {
-            self.notes[b]
-                .modified
-                .cmp(&self.notes[a].modified)
-                .then(a.cmp(&b))
-        });
-        order
+        self.recent_order().clone()
+    }
+
+    fn recent_order(&self) -> Ref<'_, Vec<usize>> {
+        if self.recent_cache.borrow().is_none() {
+            let mut order: Vec<usize> = (0..self.notes.len()).collect();
+            order.sort_by(|&a, &b| {
+                self.notes[b]
+                    .modified
+                    .cmp(&self.notes[a].modified)
+                    .then(a.cmp(&b))
+            });
+            *self.recent_cache.borrow_mut() = Some(order);
+        }
+        Ref::map(self.recent_cache.borrow(), |cache| cache.as_ref().unwrap())
     }
 
     /// Creates a note at the vault root and returns its index in `notes`.
@@ -299,6 +326,10 @@ impl Vault {
             if cache {
                 self.cached_body_bytes += body_len;
             }
+            self.total_words += self.notes.last().unwrap().words();
+            self.notes_revision = self.notes_revision.wrapping_add(1);
+            self.recent_cache.get_mut().take();
+            self.folders_cache.get_mut().take();
             self.link_revision = self.link_revision.wrapping_add(1);
             return Ok(self.notes.len() - 1);
         }
@@ -338,12 +369,14 @@ impl Vault {
 
         let links = wiki_links(&body);
         let note = &mut self.notes[index];
+        self.total_words -= note.words();
         if note.links != links {
             self.link_revision = self.link_revision.wrapping_add(1);
         }
         note.links = links;
         self.cached_body_bytes -= note.body.as_ref().map_or(0, String::len);
         note.words = word_count(&body);
+        self.total_words += note.words();
         note.excerpt = first_prose_line(&body);
         note.body = if self.cached_body_bytes + body.len() <= BODY_CACHE_BYTES {
             note.search_filter = None;
@@ -354,6 +387,8 @@ impl Vault {
             None
         };
         note.modified = Some(SystemTime::now());
+        self.notes_revision = self.notes_revision.wrapping_add(1);
+        self.recent_cache.get_mut().take();
         Ok(())
     }
 
@@ -362,7 +397,11 @@ impl Vault {
         let path = self.checked_path(&note.path)?;
         fs::remove_file(path)?;
         self.cached_body_bytes -= self.notes[index].body.as_ref().map_or(0, String::len);
+        self.total_words -= self.notes[index].words();
         self.notes.remove(index);
+        self.notes_revision = self.notes_revision.wrapping_add(1);
+        self.recent_cache.get_mut().take();
+        self.folders_cache.get_mut().take();
         self.link_revision = self.link_revision.wrapping_add(1);
         Ok(())
     }
@@ -410,37 +449,6 @@ impl Vault {
             && self
                 .read_body(index)
                 .is_ok_and(|body| body.to_lowercase().contains(query))
-    }
-
-    pub fn backlinks(&self, index: usize) -> Vec<usize> {
-        let Some(target) = self.notes.get(index) else {
-            return Vec::new();
-        };
-        let path_without_extension = target.path.with_extension("");
-        let path_key = path_without_extension
-            .to_string_lossy()
-            .replace('\\', "/")
-            .to_lowercase();
-        let title_key = target.title.to_lowercase();
-        self.notes
-            .iter()
-            .enumerate()
-            .filter_map(|(source_index, source)| {
-                (source_index != index
-                    && source.links.iter().any(|link| {
-                        let link = link
-                            .trim_end_matches(".md")
-                            .replace('\\', "/")
-                            .to_lowercase();
-                        if link.contains('/') {
-                            link == path_key
-                        } else {
-                            link == title_key
-                        }
-                    }))
-                .then_some(source_index)
-            })
-            .collect()
     }
 
     fn checked_path(&self, relative: &Path) -> io::Result<PathBuf> {
@@ -667,6 +675,41 @@ mod tests {
     }
 
     #[test]
+    fn navigation_indexes_follow_saves_additions_and_deletions() {
+        let root = TestVault::new();
+        fs::create_dir(root.0.join("Daily")).unwrap();
+        let mut vault = Vault::open(root.0.clone()).unwrap();
+        let first = vault.create_note("First").unwrap();
+        let second = vault.create_note("Second").unwrap();
+        assert_eq!(vault.recent().len(), 2);
+        assert_eq!(vault.folders()[0], (Folder::All, 2));
+        let revision = vault.notes_revision;
+        vault
+            .save_note(first, "# First\n\nA longer thought here".into())
+            .unwrap();
+        assert!(vault.notes_revision > revision);
+        assert_eq!(vault.recent()[0], first);
+        assert_eq!(
+            vault.total_words(),
+            vault.notes.iter().map(Note::words).sum::<usize>()
+        );
+        vault.create_note_in("Daily", "2025-06-15").unwrap();
+        assert!(
+            vault
+                .folders()
+                .iter()
+                .any(|item| *item == (Folder::Named("Daily".into()), 1))
+        );
+        vault.delete_note(second).unwrap();
+        assert_eq!(vault.folders()[0], (Folder::All, 2));
+        assert_eq!(vault.recent().len(), 2);
+        assert_eq!(
+            vault.total_words(),
+            vault.notes.iter().map(Note::words).sum::<usize>()
+        );
+    }
+
+    #[test]
     fn extracts_wiki_targets_without_aliases_or_headings() {
         assert_eq!(
             wiki_links(
@@ -703,7 +746,7 @@ mod tests {
     }
 
     #[test]
-    fn opens_nested_markdown_and_resolves_backlinks() {
+    fn opens_nested_markdown_and_skips_hidden_directories() {
         let root = TestVault::new();
         fs::create_dir_all(root.0.join("Architecture")).unwrap();
         fs::create_dir_all(root.0.join(".obsidian")).unwrap();
@@ -726,7 +769,11 @@ mod tests {
             .iter()
             .position(|note| note.title == "Index")
             .unwrap();
-        assert_eq!(vault.backlinks(target), vec![source]);
+        assert_eq!(
+            vault.notes[target].path,
+            PathBuf::from("Architecture/Gothic.md")
+        );
+        assert_eq!(vault.notes[source].links, vec!["Architecture/Gothic"]);
     }
 
     #[cfg(unix)]

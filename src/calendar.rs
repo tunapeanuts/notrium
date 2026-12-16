@@ -1,10 +1,39 @@
 //! Date indexing for an optional per-folder Home view.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc};
 
 use time::{Date, Duration, Month, OffsetDateTime};
 
 use crate::vault::{Folder, Note, Vault};
+
+#[derive(Default)]
+pub struct Cache {
+    entry: RefCell<Option<CachedDates>>,
+}
+
+struct CachedDates {
+    folder: Folder,
+    revision: u64,
+    dates: Rc<BTreeMap<Date, Vec<usize>>>,
+}
+
+impl Cache {
+    pub fn get(&self, vault: &Vault, folder: &Folder) -> Rc<BTreeMap<Date, Vec<usize>>> {
+        if let Some(entry) = self.entry.borrow().as_ref()
+            && entry.folder == *folder
+            && entry.revision == vault.notes_revision
+        {
+            return Rc::clone(&entry.dates);
+        }
+        let dates = Rc::new(index(vault, folder));
+        *self.entry.borrow_mut() = Some(CachedDates {
+            folder: folder.clone(),
+            revision: vault.notes_revision,
+            dates: Rc::clone(&dates),
+        });
+        dates
+    }
+}
 
 pub fn today() -> Date {
     OffsetDateTime::now_local()
@@ -100,6 +129,7 @@ fn next_month(first: Date) -> Date {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn iso_daily_names_and_month_edges_are_recognized() {
@@ -118,5 +148,22 @@ mod tests {
             date_label(grid_start(parse_date("2025-06-15").unwrap())),
             "2025-05-26"
         );
+    }
+
+    #[test]
+    fn cached_days_refresh_when_a_daily_note_is_added() {
+        let root =
+            std::env::temp_dir().join(format!("notrium-calendar-cache-{}", std::process::id()));
+        fs::create_dir_all(root.join("Daily")).unwrap();
+        let mut vault = Vault::open(root.clone()).unwrap();
+        let folder = Folder::Named("Daily".into());
+        let cache = Cache::default();
+        let empty = cache.get(&vault, &folder);
+        assert!(Rc::ptr_eq(&empty, &cache.get(&vault, &folder)));
+        vault.create_note_in("Daily", "2025-06-15").unwrap();
+        let updated = cache.get(&vault, &folder);
+        assert!(!Rc::ptr_eq(&empty, &updated));
+        assert!(updated.contains_key(&parse_date("2025-06-15").unwrap()));
+        fs::remove_dir_all(root).unwrap();
     }
 }

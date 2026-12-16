@@ -28,9 +28,11 @@ mod placement;
 mod tests;
 mod topology;
 
+pub use links::LinkIndex;
+#[cfg(test)]
+pub use links::directed_links;
 #[cfg(test)]
 use links::link_key;
-pub use links::{directed_links, resolves};
 #[cfg(test)]
 use placement::distance;
 pub use placement::footprint;

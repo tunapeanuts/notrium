@@ -589,7 +589,8 @@ fn draw_chamber(frame: &mut Frame, inner: Rect, app: &App, town: &Town, names: &
     let Some(note) = app.vault.notes.get(app.selected) else {
         return;
     };
-    let backlinks = app.vault.backlinks(app.selected);
+    let lookup = app.graph_lookup();
+    let backlinks = lookup.incoming(app.selected);
     let width = usize::from(inner.width);
     let mut lines = vec![
         Line::from(Span::styled(
@@ -630,7 +631,7 @@ fn draw_chamber(frame: &mut Frame, inner: Rect, app: &App, town: &Town, names: &
         lines.push(Line::from("  none yet".fg(GRANITE).italic()));
     }
     for link in &note.links {
-        let found = graph::resolves(&app.vault, link);
+        let found = lookup.resolves(link);
         lines.push(Line::from(vec![
             Span::styled("  → ", Style::new().fg(if found { SLATE } else { MORTAR })),
             Span::styled(
@@ -645,7 +646,7 @@ fn draw_chamber(frame: &mut Frame, inner: Rect, app: &App, town: &Town, names: &
     if backlinks.is_empty() {
         lines.push(Line::from("  none yet".fg(GRANITE).italic()));
     }
-    for index in backlinks {
+    for &index in backlinks {
         let source = &app.vault.notes[index];
         lines.push(Line::from(vec![
             Span::styled("  ← ", Style::new().fg(SEA)),
