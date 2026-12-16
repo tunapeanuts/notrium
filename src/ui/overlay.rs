@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
-    let t = app.progress(app.anim.overlay_at, OVERLAY_MS);
+    let t = app.progress(app.view.anim.overlay_at, OVERLAY_MS);
     fx::dim(frame.buffer_mut(), area, 0.6 * ease_out_cubic(t));
 
     let (width, height, accent, title) = match overlay {
@@ -317,7 +317,7 @@ fn draw_delete(frame: &mut Frame, area: Rect, app: &App) {
     let name = app
         .vault
         .notes
-        .get(app.writing)
+        .get(app.view.writing)
         .map(|note| note.title.as_str())
         .unwrap_or("this note");
     let [_, question, detail, _, buttons] = area.layout(&Layout::vertical([

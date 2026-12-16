@@ -1,7 +1,9 @@
 use super::*;
+use crate::{Mode, calendar, graph, migration, ui};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{env, io, path::PathBuf, rc::Rc};
 
 static NEXT_TEST: AtomicUsize = AtomicUsize::new(0);
 
@@ -38,14 +40,14 @@ fn preview_cache_refreshes_after_edit_and_theme_choice_is_saved() {
     app.handle_key(key(KeyCode::Char('i'))).unwrap();
     app.handle_key(key(KeyCode::Char('x'))).unwrap();
     assert!(Rc::ptr_eq(&first, &app.preview_page(60, None)));
-    app.last_edit = Some(Instant::now() - Duration::from_millis(250));
+    app.view.last_edit = Some(Instant::now() - Duration::from_millis(250));
     app.handle_key(key(KeyCode::Esc)).unwrap();
     app.handle_key(key(KeyCode::Char('h'))).unwrap();
-    assert!(app.last_edit.unwrap().elapsed() >= Duration::from_millis(180));
+    assert!(app.view.last_edit.unwrap().elapsed() >= Duration::from_millis(180));
     assert!(!Rc::ptr_eq(&first, &app.preview_page(60, None)));
     app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL))
         .unwrap();
-    assert_eq!(app.theme, ThemeId::Edinburgh);
+    assert_eq!(app.view.theme, ThemeId::Edinburgh);
     assert_eq!(ThemeId::load(&path), ThemeId::Edinburgh);
     fs::remove_dir_all(path).unwrap();
 }
@@ -64,13 +66,13 @@ fn source_cache_and_view_metrics_follow_edits_without_render_side_effects() {
     terminal
         .draw(|frame| metrics = ui::draw_with_metrics(frame, &app))
         .unwrap();
-    assert!(metrics.editor_rows.unwrap() > app.view_rows);
-    assert_eq!(app.view_rows, 12);
+    assert!(metrics.editor_rows.unwrap() > app.view.view_rows);
+    assert_eq!(app.view.view_rows, 12);
     app.handle_key(key(KeyCode::Char('i'))).unwrap();
     app.handle_key(key(KeyCode::Char('x'))).unwrap();
     assert!(!Rc::ptr_eq(&first, &app.source_visible_line(0, 0, 20)));
     assert_eq!(app.editor_words(), vault::word_count(&app.editor.body()));
-    app.theme = ThemeId::Edinburgh;
+    app.view.theme = ThemeId::Edinburgh;
     let themed = app.source_visible_line(0, 0, 20);
     assert!(Rc::ptr_eq(&themed, &app.source_visible_line(0, 0, 20)));
     fs::remove_dir_all(path).unwrap();
@@ -85,7 +87,7 @@ fn input_and_autosave_work_without_a_terminal() {
     app.handle_key(key(KeyCode::Char('i'))).unwrap();
     app.handle_key(key(KeyCode::Char('x'))).unwrap();
     assert!(app.editor.modified);
-    app.last_edit = Some(Instant::now() - Duration::from_millis(AUTOSAVE_MS + 1));
+    app.view.last_edit = Some(Instant::now() - Duration::from_millis(AUTOSAVE_MS + 1));
     assert!(app.service_timers(Instant::now()).unwrap());
     assert!(!app.editor.modified);
     assert!(
@@ -109,11 +111,11 @@ fn daily_folder_switches_between_calendar_and_notes() {
     app.handle_key(key(KeyCode::Char('h'))).unwrap();
     app.handle_key(key(KeyCode::Char('j'))).unwrap();
     assert_eq!(
-        app.vault.folders()[app.home_folder].0,
+        app.vault.folders()[app.view.home_folder].0,
         vault::Folder::Named("Daily".into())
     );
     app.handle_key(key(KeyCode::Char('c'))).unwrap();
-    assert_eq!(calendar::date_label(app.calendar_date), "2025-06-15");
+    assert_eq!(calendar::date_label(app.view.calendar_date), "2025-06-15");
     assert!(
         Settings::load(&path)
             .unwrap()
@@ -136,7 +138,7 @@ fn daily_folder_switches_between_calendar_and_notes() {
     }
     app.handle_key(key(KeyCode::Enter)).unwrap();
     assert_eq!(
-        app.vault.notes[app.writing].path,
+        app.vault.notes[app.view.writing].path,
         PathBuf::from("Daily/2025-06-15.md")
     );
     app.handle_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL))
@@ -153,7 +155,7 @@ fn daily_folder_switches_between_calendar_and_notes() {
             .calendar_folders
             .contains("Daily")
     );
-    assert_eq!(app.screen, Screen::Vestibule);
+    assert_eq!(app.view.screen, Screen::Vestibule);
     fs::remove_dir_all(path).unwrap();
 }
 
@@ -287,7 +289,7 @@ fn perf_smoke_thousand_notes() {
     std::hint::black_box(&town);
     let mut app = App::new(vault, false);
     if env::var("NOTRIUM_BENCH_THEME").as_deref() == Ok("edinburgh") {
-        app.theme = ThemeId::Edinburgh;
+        app.view.theme = ThemeId::Edinburgh;
     }
     let start = Instant::now();
     for _ in 0..30 {
@@ -302,9 +304,9 @@ fn perf_smoke_thousand_notes() {
         (Screen::Cloister, false),
         (Screen::Cloister, true),
     ] {
-        app.screen = screen;
-        app.in_building = inside;
-        app.preview = screen == Screen::Scriptorium && benchmark_preview;
+        app.view.screen = screen;
+        app.view.in_building = inside;
+        app.view.preview = screen == Screen::Scriptorium && benchmark_preview;
         let start = Instant::now();
         terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
         let first = start.elapsed();
@@ -349,7 +351,7 @@ fn create_edit_search_and_delete_persist_to_markdown() {
         app.handle_key(key(KeyCode::Char(ch))).unwrap();
     }
     app.handle_key(key(KeyCode::Enter)).unwrap();
-    assert_eq!(app.screen, Screen::Scriptorium);
+    assert_eq!(app.view.screen, Screen::Scriptorium);
     assert_eq!(app.editor.mode, Mode::Insert);
     for ch in "本文 [[日本語]]".chars() {
         app.handle_key(key(KeyCode::Char(ch))).unwrap();
@@ -366,13 +368,13 @@ fn create_edit_search_and_delete_persist_to_markdown() {
     for ch in "本文".chars() {
         app.handle_key(key(KeyCode::Char(ch))).unwrap();
     }
-    assert!(matches!(&app.overlay, Some(Overlay::Search { results, .. }) if results == &[0]));
+    assert!(matches!(&app.view.overlay, Some(Overlay::Search { results, .. }) if results == &[0]));
     app.handle_key(key(KeyCode::Esc)).unwrap();
     for ch in ":delete".chars() {
         app.handle_key(key(KeyCode::Char(ch))).unwrap();
     }
     app.handle_key(key(KeyCode::Enter)).unwrap();
-    assert!(matches!(app.overlay, Some(Overlay::DeleteConfirm)));
+    assert!(matches!(app.view.overlay, Some(Overlay::DeleteConfirm)));
     app.handle_key(key(KeyCode::Char('y'))).unwrap();
     assert!(!path.join("日本語.md").exists());
     fs::remove_dir_all(path).unwrap();
@@ -397,28 +399,34 @@ fn the_cloister_leads_back_to_the_note_being_written() {
     // page, same place.
     app.handle_key(ctrl_g).unwrap();
     app.handle_key(key(KeyCode::Tab)).unwrap();
-    assert_ne!(app.selected, first);
-    assert_eq!(app.screen, Screen::Cloister);
+    assert_ne!(app.view.selected, first);
+    assert_eq!(app.view.screen, Screen::Cloister);
     app.handle_key(key(KeyCode::Esc)).unwrap();
-    assert_eq!(app.screen, Screen::Scriptorium);
-    assert_eq!((app.selected, app.writing), (first, first));
+    assert_eq!(app.view.screen, Screen::Scriptorium);
+    assert_eq!((app.view.selected, app.view.writing), (first, first));
     assert_eq!((app.editor.row, app.editor.col), (row, col));
 
     // Via the hall, `2` returns to it as well.
     app.handle_key(ctrl_g).unwrap();
     app.handle_key(key(KeyCode::Tab)).unwrap();
     app.handle_key(key(KeyCode::Char('1'))).unwrap();
-    assert_eq!(app.screen, Screen::Vestibule);
+    assert_eq!(app.view.screen, Screen::Vestibule);
     app.handle_key(key(KeyCode::Char('2'))).unwrap();
-    assert_eq!((app.screen, app.selected), (Screen::Scriptorium, first));
+    assert_eq!(
+        (app.view.screen, app.view.selected),
+        (Screen::Scriptorium, first)
+    );
 
     // Enter opens the note chosen in the cloister instead: these notes
     // have no links, so they stand alone and open at once.
     app.handle_key(ctrl_g).unwrap();
     app.handle_key(key(KeyCode::Tab)).unwrap();
-    let chosen = app.selected;
+    let chosen = app.view.selected;
     app.handle_key(key(KeyCode::Enter)).unwrap();
-    assert_eq!((app.screen, app.writing), (Screen::Scriptorium, chosen));
+    assert_eq!(
+        (app.view.screen, app.view.writing),
+        (Screen::Scriptorium, chosen)
+    );
     fs::remove_dir_all(path).unwrap();
 }
 
@@ -433,7 +441,7 @@ fn home_chooses_a_folder_then_a_note_in_it() {
     fs::write(path.join("Ideas/Light.md"), "# Light").unwrap();
     fs::write(path.join("Loose.md"), "# Loose").unwrap();
     let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
-    app.screen = Screen::Vestibule;
+    app.view.screen = Screen::Vestibule;
     let folders: Vec<_> = app.vault.folders().into_iter().map(|(f, _)| f).collect();
     assert_eq!(
         folders,
@@ -446,22 +454,22 @@ fn home_chooses_a_folder_then_a_note_in_it() {
 
     // h moves to the folders, j picks "Ideas", Enter moves to its notes.
     app.handle_key(key(KeyCode::Char('h'))).unwrap();
-    assert!(app.home_on_folders);
+    assert!(app.view.home_on_folders);
     app.handle_key(key(KeyCode::Char('j'))).unwrap();
-    assert_eq!(app.home_folder, 1);
+    assert_eq!(app.view.home_folder, 1);
     app.handle_key(key(KeyCode::Enter)).unwrap();
-    assert!(!app.home_on_folders);
+    assert!(!app.view.home_on_folders);
     app.handle_key(key(KeyCode::Enter)).unwrap();
-    assert_eq!(app.screen, Screen::Scriptorium);
-    assert_eq!(app.vault.notes[app.writing].title, "Light");
+    assert_eq!(app.view.screen, Screen::Scriptorium);
+    assert_eq!(app.vault.notes[app.view.writing].title, "Light");
 
     // The unfiled folder holds only the note at the top of the vault.
-    app.screen = Screen::Vestibule;
+    app.view.screen = Screen::Vestibule;
     app.handle_key(key(KeyCode::Tab)).unwrap();
     app.handle_key(key(KeyCode::Char('j'))).unwrap();
     app.handle_key(key(KeyCode::Tab)).unwrap();
     app.handle_key(key(KeyCode::Enter)).unwrap();
-    assert_eq!(app.vault.notes[app.writing].title, "Loose");
+    assert_eq!(app.vault.notes[app.view.writing].title, "Loose");
     fs::remove_dir_all(path).unwrap();
 }
 
@@ -470,19 +478,22 @@ fn graph_keys_walk_the_town() {
     let root = graph_test_vault();
     let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
     app.handle_key(key(KeyCode::Char('g'))).unwrap();
-    assert_eq!(app.screen, Screen::Cloister);
-    assert!(!app.in_building, "the Graph screen opens on the town plan");
+    assert_eq!(app.view.screen, Screen::Cloister);
+    assert!(
+        !app.view.in_building,
+        "the Graph screen opens on the town plan"
+    );
     let town = app.town();
     let first = town.buildings[0].hub;
-    app.selected = first;
+    app.view.selected = first;
     // On the plan, Tab chooses the next building, hjkl whatever stands
     // beside and HJKL the building beside; none leaves the plan.
     app.handle_key(key(KeyCode::Tab)).unwrap();
-    assert_eq!(app.selected, town.buildings[1].hub);
+    assert_eq!(app.view.selected, town.buildings[1].hub);
     app.handle_key(key(KeyCode::BackTab)).unwrap();
-    assert_eq!(app.selected, first);
+    assert_eq!(app.view.selected, first);
     for (shift, buildings) in [(false, false), (true, true)] {
-        app.selected = first;
+        app.view.selected = first;
         let (right, left) = if shift { ('L', 'H') } else { ('l', 'h') };
         let beside = town.toward(0, 1, 0, buildings);
         let beside = beside.or(town.toward(0, -1, 0, buildings));
@@ -490,38 +501,41 @@ fn graph_keys_walk_the_town() {
         if town.toward(0, 1, 0, buildings).is_none() {
             app.handle_key(key(KeyCode::Char(left))).unwrap();
         }
-        assert_eq!(Some(town.places[app.selected].building), beside);
-        assert!(!app.in_building);
+        assert_eq!(Some(town.places[app.view.selected].building), beside);
+        assert!(!app.view.in_building);
     }
     // Enter on a note that stands alone opens it at once.
     let alone = town.buildings.iter().position(|b| b.style.is_none());
     let alone = town.buildings[alone.expect("the demo has notes alone")].hub;
-    app.selected = alone;
+    app.view.selected = alone;
     app.handle_key(key(KeyCode::Enter)).unwrap();
-    assert_eq!((app.screen, app.writing), (Screen::Scriptorium, alone));
-    app.screen = Screen::Cloister;
-    app.in_building = false;
+    assert_eq!(
+        (app.view.screen, app.view.writing),
+        (Screen::Scriptorium, alone)
+    );
+    app.view.screen = Screen::Cloister;
+    app.view.in_building = false;
     // Enter goes into the chosen building; up from its portal is a piece
     // above it, g and G its ends, and Esc back out to the plan.
-    app.selected = first;
+    app.view.selected = first;
     app.handle_key(key(KeyCode::Enter)).unwrap();
-    assert!(app.in_building);
+    assert!(app.view.in_building);
     app.handle_key(key(KeyCode::Char('k'))).unwrap();
-    assert_ne!(app.selected, first);
-    assert_eq!(town.places[app.selected].building, 0);
-    assert!(town.places[app.selected].storey > 0);
+    assert_ne!(app.view.selected, first);
+    assert_eq!(town.places[app.view.selected].building, 0);
+    assert!(town.places[app.view.selected].storey > 0);
     app.handle_key(key(KeyCode::Char('G'))).unwrap();
-    assert_eq!(Some(&app.selected), town.along(0).last());
+    assert_eq!(Some(&app.view.selected), town.along(0).last());
     app.handle_key(key(KeyCode::Char('g'))).unwrap();
-    assert_eq!(Some(&app.selected), town.along(0).first());
+    assert_eq!(Some(&app.view.selected), town.along(0).first());
     app.handle_key(key(KeyCode::Enter)).unwrap();
-    assert_eq!(app.screen, Screen::Scriptorium);
+    assert_eq!(app.view.screen, Screen::Scriptorium);
     // Back to the graph, and out of the building to the plan.
-    app.screen = Screen::Cloister;
-    app.in_building = true;
+    app.view.screen = Screen::Cloister;
+    app.view.in_building = true;
     app.handle_key(key(KeyCode::Esc)).unwrap();
-    assert_eq!(app.screen, Screen::Cloister);
-    assert!(!app.in_building);
+    assert_eq!(app.view.screen, Screen::Cloister);
+    assert!(!app.view.in_building);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -537,13 +551,13 @@ fn the_page_goes_back_into_its_building() {
     let ctrl_b = KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL);
     app.handle_key(ctrl_b).unwrap();
     assert_eq!(
-        (app.screen, app.in_building, app.selected),
+        (app.view.screen, app.view.in_building, app.view.selected),
         (Screen::Cloister, true, note)
     );
-    assert!(app.anim.back_at.is_some() && app.anim.enter_at.is_none());
+    assert!(app.view.anim.back_at.is_some() && app.view.anim.enter_at.is_none());
     // Esc comes out of it onto the plan.
     app.handle_key(key(KeyCode::Esc)).unwrap();
-    assert!(!app.in_building && app.anim.leave_at.is_some());
+    assert!(!app.view.in_building && app.view.anim.leave_at.is_some());
     // `:b` does the same; a note with no links goes to its figure.
     let alone = town.buildings.iter().find(|b| b.style.is_none());
     let alone = alone.unwrap().hub;
@@ -553,7 +567,7 @@ fn the_page_goes_back_into_its_building() {
     }
     app.handle_key(key(KeyCode::Enter)).unwrap();
     assert_eq!(
-        (app.screen, app.in_building, app.selected),
+        (app.view.screen, app.view.in_building, app.view.selected),
         (Screen::Cloister, false, alone)
     );
     fs::remove_dir_all(root).unwrap();
@@ -577,7 +591,7 @@ fn force_quit_discards_changes_since_last_save() {
         app.handle_key(key(KeyCode::Char(ch))).unwrap();
     }
     app.handle_key(key(KeyCode::Enter)).unwrap();
-    assert_eq!(app.screen, Screen::Vestibule);
+    assert_eq!(app.view.screen, Screen::Vestibule);
     assert_eq!(fs::read_to_string(path.join("Draft.md")).unwrap(), saved);
     assert!(!app.editor.modified);
     fs::remove_dir_all(path).unwrap();

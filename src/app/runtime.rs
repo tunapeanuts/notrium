@@ -16,15 +16,15 @@ impl App {
     /// Slow, continuous decoration: the light on the arcade, the walkers in the
     /// cloister, and the water behind the page. Paused under a pop-up.
     pub(crate) fn ambient_motion(&self) -> bool {
-        self.motion
-            && self.overlay.is_none()
-            && (self.screen != Screen::Scriptorium || self.editor.mode != Mode::Insert)
+        self.view.motion
+            && self.view.overlay.is_none()
+            && (self.view.screen != Screen::Scriptorium || self.editor.mode != Mode::Insert)
     }
 
     /// 0..=1 progress of an animation that started at `at`; 1 when motion is off.
     pub(crate) fn progress(&self, at: Option<Instant>, duration_ms: u64) -> f32 {
         match at {
-            Some(at) if self.motion => {
+            Some(at) if self.view.motion => {
                 (at.elapsed().as_secs_f32() * 1000.0 / duration_ms as f32).min(1.0)
             }
             _ => 1.0,
@@ -32,8 +32,8 @@ impl App {
     }
 
     fn transitioning(&self) -> bool {
-        let anim = &self.anim;
-        self.motion
+        let anim = &self.view.anim;
+        self.view.motion
             && (self.progress(anim.screen_at, SCREEN_MS) < 1.0
                 || self.progress(anim.overlay_at, OVERLAY_MS) < 1.0
                 || self.progress(anim.mode_at, MODE_MS) < 1.0
@@ -45,13 +45,14 @@ impl App {
     }
 
     fn frame_interval(&self) -> Duration {
-        let waiting = self.last_edit.is_some() && self.editor.modified
+        let waiting = self.view.last_edit.is_some() && self.editor.modified
             || self
+                .view
                 .status_until
                 .is_some_and(|until| until > Instant::now());
         Duration::from_millis(if self.transitioning() {
             16
-        } else if self.ambient_motion() || (self.motion && waiting) {
+        } else if self.ambient_motion() || (self.view.motion && waiting) {
             45
         } else {
             250
@@ -62,7 +63,7 @@ impl App {
     pub(crate) fn service_timers(&mut self, now: Instant) -> io::Result<bool> {
         let mut changed = false;
         if self.editor.modified
-            && self.last_edit.is_some_and(|when| {
+            && self.view.last_edit.is_some_and(|when| {
                 now.checked_duration_since(when)
                     .is_some_and(|elapsed| elapsed >= Duration::from_millis(AUTOSAVE_MS))
             })
@@ -70,8 +71,8 @@ impl App {
             self.save_current()?;
             changed = true;
         }
-        if self.status_until.is_some_and(|until| until <= now) {
-            self.status_until = None;
+        if self.view.status_until.is_some_and(|until| until <= now) {
+            self.view.status_until = None;
             changed = true;
         }
         if self.settings.backup.enabled
@@ -94,13 +95,13 @@ impl App {
         let mut last_frame = Instant::now();
         let mut cursor_mode = None;
         let mut needs_draw = true;
-        while !self.should_quit {
+        while !self.view.should_quit {
             let now = Instant::now();
             if self.ambient_motion() {
-                self.anim.clock += (now - last_frame).as_secs_f64().min(0.1);
+                self.view.anim.clock += (now - last_frame).as_secs_f64().min(0.1);
             }
             last_frame = now;
-            let mode = (self.screen == Screen::Scriptorium && self.overlay.is_none())
+            let mode = (self.view.screen == Screen::Scriptorium && self.view.overlay.is_none())
                 .then_some(self.editor.mode);
             if cursor_mode != Some(mode) {
                 cursor_mode = Some(mode);
@@ -110,10 +111,10 @@ impl App {
                 let mut metrics = ui::ViewMetrics::default();
                 terminal.draw(|frame| metrics = ui::draw_with_metrics(frame, self))?;
                 if let Some(rows) = metrics.editor_rows {
-                    self.view_rows = rows;
+                    self.view.view_rows = rows;
                 }
                 if let Some(storeys) = metrics.graph_storeys {
-                    self.graph_storeys = storeys;
+                    self.view.graph_storeys = storeys;
                 }
                 needs_draw = false;
             }
@@ -132,8 +133,9 @@ impl App {
             needs_draw |= self.service_timers(Instant::now())?;
             needs_draw |= self.transitioning()
                 || self.ambient_motion()
-                || self.last_edit.is_some() && self.editor.modified
+                || self.view.last_edit.is_some() && self.editor.modified
                 || self
+                    .view
                     .status_until
                     .is_some_and(|until| until > Instant::now());
         }

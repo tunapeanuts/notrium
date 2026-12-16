@@ -16,12 +16,12 @@ use crate::{
 impl App {
     /// Handle one key, then note what changed so the next frames can animate it.
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> io::Result<()> {
-        let screen = self.screen;
-        let had_overlay = self.overlay.is_some();
+        let screen = self.view.screen;
+        let had_overlay = self.view.overlay.is_some();
         let mode = self.editor.mode;
-        let selected = self.selected;
-        let inside = self.in_building;
-        let back_at = self.anim.back_at;
+        let selected = self.view.selected;
+        let inside = self.view.in_building;
+        let back_at = self.view.anim.back_at;
         let typing = screen == Screen::Scriptorium
             && !had_overlay
             && mode == Mode::Insert
@@ -31,44 +31,50 @@ impl App {
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         let result = self.dispatch_key(key);
         let now = Instant::now();
-        if self.screen != screen {
-            self.anim.prev_screen = screen;
-            self.anim.screen_at = Some(now);
+        if self.view.screen != screen {
+            self.view.anim.prev_screen = screen;
+            self.view.anim.screen_at = Some(now);
             // The Graph screen opens on the plan of the town, unless the
             // page went back into its building.
-            if self.screen == Screen::Cloister && self.anim.back_at == back_at {
-                self.in_building = false;
+            if self.view.screen == Screen::Cloister && self.view.anim.back_at == back_at {
+                self.view.in_building = false;
             }
         }
-        if self.anim.back_at != back_at {
+        if self.view.anim.back_at != back_at {
             // The page going back is its own way onto the screen.
-            self.anim.screen_at = None;
+            self.view.anim.screen_at = None;
         }
-        if self.overlay.is_some() && !had_overlay {
-            self.anim.overlay_at = Some(now);
+        if self.view.overlay.is_some() && !had_overlay {
+            self.view.anim.overlay_at = Some(now);
         }
         if self.editor.mode != mode {
-            self.anim.prev_mode = mode;
-            self.anim.mode_at = Some(now);
+            self.view.anim.prev_mode = mode;
+            self.view.anim.mode_at = Some(now);
         }
-        if self.selected != selected {
-            self.anim.prev_selected = selected;
-            self.anim.select_at = Some(now);
+        if self.view.selected != selected {
+            self.view.anim.prev_selected = selected;
+            self.view.anim.select_at = Some(now);
         }
-        if self.in_building && !inside && self.anim.back_at == back_at {
-            self.anim.enter_at = Some(now);
+        if self.view.in_building && !inside && self.view.anim.back_at == back_at {
+            self.view.anim.enter_at = Some(now);
         }
-        if inside && !self.in_building && screen == Screen::Cloister && self.screen == screen {
-            self.anim.leave_at = Some(now);
+        if inside
+            && !self.view.in_building
+            && screen == Screen::Cloister
+            && self.view.screen == screen
+        {
+            self.view.anim.leave_at = Some(now);
         }
-        self.anim
+        self.view
+            .anim
             .ink
             .retain(|&(_, _, at)| at.elapsed() < Duration::from_millis(INK_MS));
-        if typing && self.editor.mode == Mode::Insert && self.editor.col > 0 && self.motion {
-            if self.anim.ink.len() >= 48 {
-                self.anim.ink.remove(0);
+        if typing && self.editor.mode == Mode::Insert && self.editor.col > 0 && self.view.motion {
+            if self.view.anim.ink.len() >= 48 {
+                self.view.anim.ink.remove(0);
             }
-            self.anim
+            self.view
+                .anim
                 .ink
                 .push((self.editor.row, self.editor.col - 1, now));
         }
@@ -76,19 +82,19 @@ impl App {
     }
 
     fn dispatch_key(&mut self, key: KeyEvent) -> io::Result<()> {
-        if let Some(overlay) = self.overlay.take() {
+        if let Some(overlay) = self.view.overlay.take() {
             return self.handle_overlay(overlay, key);
         }
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.save_current()?;
-            self.should_quit = true;
+            self.view.should_quit = true;
             return Ok(());
         }
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('t') {
             self.cycle_theme();
             return Ok(());
         }
-        match self.screen {
+        match self.view.screen {
             Screen::Vestibule => self.handle_home(key),
             Screen::Scriptorium => self.handle_editor(key),
             Screen::Cloister => self.handle_cloister(key),
@@ -97,47 +103,49 @@ impl App {
 
     fn handle_home(&mut self, key: KeyEvent) -> io::Result<()> {
         let folder = self.home_folder().0;
-        let calendar = self.calendar_for(&folder) && !self.home_on_folders;
+        let calendar = self.calendar_for(&folder) && !self.view.home_on_folders;
         match key.code {
             KeyCode::Char('n') => {
-                self.overlay = Some(Overlay::NewNote {
+                self.view.overlay = Some(Overlay::NewNote {
                     title: String::new(),
                 })
             }
             KeyCode::Char('/') => self.start_search(),
             KeyCode::Char('j') | KeyCode::Down if calendar => {
-                self.calendar_date = calendar::move_days(self.calendar_date, 7)
+                self.view.calendar_date = calendar::move_days(self.view.calendar_date, 7)
             }
             KeyCode::Char('k') | KeyCode::Up if calendar => {
-                self.calendar_date = calendar::move_days(self.calendar_date, -7)
+                self.view.calendar_date = calendar::move_days(self.view.calendar_date, -7)
             }
             KeyCode::Char('j') | KeyCode::Down => self.home_step(1),
             KeyCode::Char('k') | KeyCode::Up => self.home_step(-1),
             KeyCode::Char('h') | KeyCode::Left if calendar => {
-                self.calendar_date = calendar::move_days(self.calendar_date, -1)
+                self.view.calendar_date = calendar::move_days(self.view.calendar_date, -1)
             }
             KeyCode::Char('l') | KeyCode::Right if calendar => {
-                self.calendar_date = calendar::move_days(self.calendar_date, 1)
+                self.view.calendar_date = calendar::move_days(self.view.calendar_date, 1)
             }
-            KeyCode::Char('h') | KeyCode::Left => self.home_on_folders = true,
-            KeyCode::Char('l') | KeyCode::Right => self.home_on_folders = false,
-            KeyCode::Tab | KeyCode::BackTab => self.home_on_folders = !self.home_on_folders,
+            KeyCode::Char('h') | KeyCode::Left => self.view.home_on_folders = true,
+            KeyCode::Char('l') | KeyCode::Right => self.view.home_on_folders = false,
+            KeyCode::Tab | KeyCode::BackTab => {
+                self.view.home_on_folders = !self.view.home_on_folders
+            }
             KeyCode::Char('c') => self.toggle_calendar(&folder),
             KeyCode::Char('[') if calendar => {
-                self.calendar_date = calendar::move_month(self.calendar_date, -1)
+                self.view.calendar_date = calendar::move_month(self.view.calendar_date, -1)
             }
             KeyCode::Char(']') if calendar => {
-                self.calendar_date = calendar::move_month(self.calendar_date, 1)
+                self.view.calendar_date = calendar::move_month(self.view.calendar_date, 1)
             }
-            KeyCode::Char('T') if calendar => self.calendar_date = calendar::today(),
-            KeyCode::Enter if self.home_on_folders => {
-                self.home_on_folders = false;
-                self.home_selected = 0;
+            KeyCode::Char('T') if calendar => self.view.calendar_date = calendar::today(),
+            KeyCode::Enter if self.view.home_on_folders => {
+                self.view.home_on_folders = false;
+                self.view.home_selected = 0;
             }
             KeyCode::Enter if calendar => self.open_calendar_date(&folder)?,
             KeyCode::Enter => {
                 let notes = self.vault.notes_in(&self.home_folder().0);
-                if let Some(&index) = notes.get(self.home_selected) {
+                if let Some(&index) = notes.get(self.view.home_selected) {
                     self.open_note(index)?;
                 } else {
                     self.set_status("No notes here yet. Press n to create one.".into());
@@ -148,10 +156,10 @@ impl App {
                 self.open_note(recent)?;
             }
             KeyCode::Char('t') => self.cycle_theme(),
-            KeyCode::Char('g') | KeyCode::Char('3') => self.screen = Screen::Cloister,
+            KeyCode::Char('g') | KeyCode::Char('3') => self.view.screen = Screen::Cloister,
             KeyCode::Char('2') => self.return_to_note(),
-            KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
-            KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
+            KeyCode::Char('?') => self.view.overlay = Some(Overlay::Help),
+            KeyCode::Char('q') | KeyCode::Esc => self.view.should_quit = true,
             _ => {}
         }
         Ok(())
@@ -174,9 +182,8 @@ impl App {
             Ok(()) => {
                 self.settings = settings;
                 if calendar {
-                    self.calendar_date = self
-                        .calendar_cache
-                        .get(&self.vault, folder)
+                    self.view.calendar_date = self
+                        .calendar_dates(folder)
                         .keys()
                         .next_back()
                         .copied()
@@ -196,14 +203,13 @@ impl App {
             return Ok(());
         };
         if let Some(&index) = self
-            .calendar_cache
-            .get(&self.vault, folder)
-            .get(&self.calendar_date)
+            .calendar_dates(folder)
+            .get(&self.view.calendar_date)
             .and_then(|notes| notes.first())
         {
             return self.open_note(index);
         }
-        let title = calendar::date_label(self.calendar_date);
+        let title = calendar::date_label(self.view.calendar_date);
         let index = self.vault.create_note_in(name, &title)?;
         self.record_backup(self.vault.notes[index].path.clone());
         self.open_note(index)?;
@@ -220,23 +226,23 @@ impl App {
                 KeyCode::Char('s') => return self.save_current(),
                 KeyCode::Char('g') => {
                     self.save_current()?;
-                    self.screen = Screen::Cloister;
+                    self.view.screen = Screen::Cloister;
                     return Ok(());
                 }
                 KeyCode::Char('b') => return self.back_to_building(),
                 KeyCode::Char('p') => {
-                    self.preview = !self.preview;
+                    self.view.preview = !self.view.preview;
                     return Ok(());
                 }
                 KeyCode::Char('n') => {
-                    self.overlay = Some(Overlay::NewNote {
+                    self.view.overlay = Some(Overlay::NewNote {
                         title: String::new(),
                     });
                     return Ok(());
                 }
                 KeyCode::Char('h') | KeyCode::Char('o') => {
                     self.save_current()?;
-                    self.screen = Screen::Vestibule;
+                    self.view.screen = Screen::Vestibule;
                     return Ok(());
                 }
                 _ => {}
@@ -245,7 +251,7 @@ impl App {
         if normal {
             match key.code {
                 KeyCode::Char('?') => {
-                    self.overlay = Some(Overlay::Help);
+                    self.view.overlay = Some(Overlay::Help);
                     return Ok(());
                 }
                 KeyCode::Char('/') => {
@@ -259,7 +265,7 @@ impl App {
         let revision = self.editor.revision;
         let action = self.editor.handle_key(key);
         if self.editor.revision != revision {
-            self.last_edit = Some(Instant::now());
+            self.view.last_edit = Some(Instant::now());
         }
         self.keep_cursor_visible();
         if let Some(action) = action {
@@ -273,30 +279,30 @@ impl App {
             EditorAction::Save => self.save_current()?,
             EditorAction::Quit => {
                 self.save_current()?;
-                self.screen = Screen::Vestibule;
+                self.view.screen = Screen::Vestibule;
             }
             EditorAction::ForceQuit => {
                 self.editor = self
                     .vault
                     .notes
-                    .get(self.writing)
-                    .map(|_| Editor::new(&self.vault.read_body(self.writing).unwrap_or_default()))
+                    .get(self.view.writing)
+                    .map(|_| {
+                        Editor::new(&self.vault.read_body(self.view.writing).unwrap_or_default())
+                    })
                     .unwrap_or_else(|| Editor::new(""));
-                *self.preview_cache.borrow_mut() = None;
-                self.source_cache.borrow_mut().clear();
-                self.word_count_cache.borrow_mut().take();
-                self.last_edit = None;
-                self.screen = Screen::Vestibule;
+                self.clear_editor_caches();
+                self.view.last_edit = None;
+                self.view.screen = Screen::Vestibule;
                 self.set_status("Unsaved changes discarded".into());
             }
             EditorAction::SaveQuit => {
                 self.save_current()?;
-                self.should_quit = true;
+                self.view.should_quit = true;
             }
             EditorAction::Search(query) => {
                 self.save_current()?;
                 let results = self.vault.search(&query);
-                self.overlay = Some(Overlay::Search {
+                self.view.overlay = Some(Overlay::Search {
                     query,
                     results,
                     selected: 0,
@@ -304,20 +310,20 @@ impl App {
             }
             EditorAction::Graph => {
                 self.save_current()?;
-                self.screen = Screen::Cloister;
+                self.view.screen = Screen::Cloister;
             }
             EditorAction::Building => self.back_to_building()?,
             EditorAction::Home => {
                 self.save_current()?;
-                self.screen = Screen::Vestibule;
+                self.view.screen = Screen::Vestibule;
             }
-            EditorAction::TogglePreview => self.preview = !self.preview,
+            EditorAction::TogglePreview => self.view.preview = !self.view.preview,
             EditorAction::NewNote => {
-                self.overlay = Some(Overlay::NewNote {
+                self.view.overlay = Some(Overlay::NewNote {
                     title: String::new(),
                 })
             }
-            EditorAction::DeleteNote => self.overlay = Some(Overlay::DeleteConfirm),
+            EditorAction::DeleteNote => self.view.overlay = Some(Overlay::DeleteConfirm),
             EditorAction::Backup(command) => self.handle_backup_command(&command),
             EditorAction::Copy { text, what } => {
                 clipboard::copy(&text);
@@ -329,7 +335,7 @@ impl App {
     }
 
     fn handle_cloister(&mut self, key: KeyEvent) -> io::Result<()> {
-        let inside = self.in_building;
+        let inside = self.view.in_building;
         match key.code {
             KeyCode::Char('h') | KeyCode::Left if inside => self.walk(-1, 0),
             KeyCode::Char('l') | KeyCode::Right if inside => self.walk(1, 0),
@@ -347,36 +353,36 @@ impl App {
             KeyCode::BackTab => self.next_building(-1),
             KeyCode::Home | KeyCode::Char('g') => self.end_of(true),
             KeyCode::End | KeyCode::Char('G') => self.end_of(false),
-            KeyCode::Enter if inside => self.open_note(self.selected)?,
+            KeyCode::Enter if inside => self.open_note(self.view.selected)?,
             // Into the chosen building; a figure has no inside, so its note
             // opens straight away.
             KeyCode::Enter => {
                 let town = self.town();
-                match town.places.get(self.selected) {
+                match town.places.get(self.view.selected) {
                     Some(place) if town.buildings[place.building].style.is_some() => {
-                        self.in_building = true
+                        self.view.in_building = true
                     }
-                    Some(_) => self.open_note(self.selected)?,
+                    Some(_) => self.open_note(self.view.selected)?,
                     None => {}
                 }
             }
-            KeyCode::Esc | KeyCode::Char('q') if inside => self.in_building = false,
+            KeyCode::Esc | KeyCode::Char('q') if inside => self.view.in_building = false,
             KeyCode::Char('2') => self.return_to_note(),
             KeyCode::Char('t') => self.cycle_theme(),
-            KeyCode::Char('1') => self.screen = Screen::Vestibule,
+            KeyCode::Char('1') => self.view.screen = Screen::Vestibule,
             KeyCode::Char('/') => self.start_search(),
             KeyCode::Char('n') => {
-                self.overlay = Some(Overlay::NewNote {
+                self.view.overlay = Some(Overlay::NewNote {
                     title: String::new(),
                 })
             }
-            KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
+            KeyCode::Char('?') => self.view.overlay = Some(Overlay::Help),
             // Back to wherever the cloister was entered from.
             KeyCode::Esc | KeyCode::Char('q') => {
-                if self.anim.prev_screen == Screen::Scriptorium {
+                if self.view.anim.prev_screen == Screen::Scriptorium {
                     self.return_to_note();
                 } else {
-                    self.screen = Screen::Vestibule;
+                    self.view.screen = Screen::Vestibule;
                 }
             }
             _ => {}
@@ -386,16 +392,16 @@ impl App {
 
     /// The town the Graph screen draws, as it was last drawn.
     pub(crate) fn town(&self) -> Rc<graph::Town> {
-        self.town_for(self.graph_storeys)
+        self.town_for(self.view.graph_storeys)
     }
 
     /// Choose the piece beside the chosen one in its building: across it, or
     /// up or down it.
     fn walk(&mut self, across: i32, up: i32) {
-        if self.selected < self.vault.notes.len()
-            && let Some(next) = self.town().step(self.selected, across, up)
+        if self.view.selected < self.vault.notes.len()
+            && let Some(next) = self.town().step(self.view.selected, across, up)
         {
-            self.selected = next;
+            self.view.selected = next;
         }
     }
 
@@ -404,10 +410,10 @@ impl App {
     /// `down` −1 or 1 for up and down; passing figures by if `buildings`.
     fn tour(&mut self, across: i32, down: i32, buildings: bool) {
         let town = self.town();
-        if let Some(place) = town.places.get(self.selected)
+        if let Some(place) = town.places.get(self.view.selected)
             && let Some(next) = town.toward(place.building, across, down, buildings)
         {
-            self.selected = town.buildings[next].hub;
+            self.view.selected = town.buildings[next].hub;
         }
     }
 
@@ -415,10 +421,10 @@ impl App {
     /// plan, the first building's portal or the last's.
     fn end_of(&mut self, first: bool) {
         let town = self.town();
-        let Some(place) = town.places.get(self.selected) else {
+        let Some(place) = town.places.get(self.view.selected) else {
             return;
         };
-        let chosen = if self.in_building {
+        let chosen = if self.view.in_building {
             let along = town.along(place.building);
             if first { along.first() } else { along.last() }.copied()
         } else {
@@ -426,7 +432,7 @@ impl App {
             town.buildings.get(at).map(|building| building.hub)
         };
         if let Some(note) = chosen {
-            self.selected = note;
+            self.view.selected = note;
         }
     }
 
@@ -435,7 +441,7 @@ impl App {
     /// nothing else.
     fn next_building(&mut self, by: isize) {
         let town = self.town();
-        let Some(place) = town.places.get(self.selected) else {
+        let Some(place) = town.places.get(self.view.selected) else {
             return;
         };
         let count = built(&town);
@@ -446,14 +452,14 @@ impl App {
         } else {
             count - 1
         };
-        self.selected = town.buildings[next].hub;
+        self.view.selected = town.buildings[next].hub;
     }
 
     /// The folder chosen on the home screen, kept in range as folders come
     /// and go.
     fn home_folder(&self) -> (vault::Folder, usize) {
         let mut folders = self.vault.folders();
-        let at = self.home_folder.min(folders.len() - 1);
+        let at = self.view.home_folder.min(folders.len() - 1);
         folders.swap_remove(at)
     }
 
@@ -462,15 +468,14 @@ impl App {
     fn home_step(&mut self, by: isize) {
         let step =
             |at: usize, len: usize| (at as isize + by).rem_euclid(len.max(1) as isize) as usize;
-        if self.home_on_folders {
+        if self.view.home_on_folders {
             let folders = self.vault.folders().len();
-            self.home_folder = step(self.home_folder.min(folders - 1), folders);
-            self.home_selected = 0;
+            self.view.home_folder = step(self.view.home_folder.min(folders - 1), folders);
+            self.view.home_selected = 0;
             let folder = self.home_folder().0;
             if self.calendar_for(&folder) {
-                self.calendar_date = self
-                    .calendar_cache
-                    .get(&self.vault, &folder)
+                self.view.calendar_date = self
+                    .calendar_dates(&folder)
                     .keys()
                     .next_back()
                     .copied()
@@ -478,7 +483,8 @@ impl App {
             }
         } else {
             let notes = self.vault.notes_in(&self.home_folder().0).len();
-            self.home_selected = step(self.home_selected.min(notes.saturating_sub(1)), notes);
+            self.view.home_selected =
+                step(self.view.home_selected.min(notes.saturating_sub(1)), notes);
         }
     }
 
@@ -489,8 +495,8 @@ impl App {
             self.set_status("No notes yet. Press n to create one.".into());
             return;
         }
-        self.selected = self.writing.min(self.vault.notes.len() - 1);
-        self.screen = Screen::Scriptorium;
+        self.view.selected = self.view.writing.min(self.vault.notes.len() - 1);
+        self.view.screen = Screen::Scriptorium;
     }
 
     fn handle_overlay(&mut self, overlay: Overlay, key: KeyEvent) -> io::Result<()> {
@@ -522,7 +528,7 @@ impl App {
                     }
                     _ => {}
                 }
-                self.overlay = Some(Overlay::Search {
+                self.view.overlay = Some(Overlay::Search {
                     query,
                     results,
                     selected,
@@ -544,7 +550,7 @@ impl App {
                         self.editor.mode = Mode::Insert;
                         self.editor.row = 2.min(self.editor.lines.len().saturating_sub(1));
                         self.editor.col = 0;
-                        self.anim.saved_at = Some(Instant::now());
+                        self.view.anim.saved_at = Some(Instant::now());
                         self.set_status(format!("Created {title}"));
                         return Ok(());
                     }
@@ -556,35 +562,39 @@ impl App {
                     }
                     _ => {}
                 }
-                self.overlay = Some(Overlay::NewNote { title });
+                self.view.overlay = Some(Overlay::NewNote { title });
             }
             Overlay::DeleteConfirm => {
                 if matches!(key.code, KeyCode::Char('y') | KeyCode::Enter)
                     && !self.vault.notes.is_empty()
                 {
                     // The note on the page is the one removed.
-                    let title = self.vault.notes[self.writing].title.clone();
-                    let path = self.vault.notes[self.writing].path.clone();
-                    self.vault.delete_note(self.writing)?;
+                    let title = self.vault.notes[self.view.writing].title.clone();
+                    let path = self.vault.notes[self.view.writing].path.clone();
+                    self.vault.delete_note(self.view.writing)?;
                     self.record_backup(path);
-                    self.selected = self.writing.min(self.vault.notes.len().saturating_sub(1));
-                    self.writing = self.selected;
-                    self.home_selected = self
+                    self.view.selected = self
+                        .view
+                        .writing
+                        .min(self.vault.notes.len().saturating_sub(1));
+                    self.view.writing = self.view.selected;
+                    self.view.home_selected = self
+                        .view
                         .home_selected
                         .min(self.vault.notes.len().saturating_sub(1));
                     self.editor = self
                         .vault
                         .notes
-                        .get(self.selected)
+                        .get(self.view.selected)
                         .map(|_| {
-                            Editor::new(&self.vault.read_body(self.selected).unwrap_or_default())
+                            Editor::new(
+                                &self.vault.read_body(self.view.selected).unwrap_or_default(),
+                            )
                         })
                         .unwrap_or_else(|| Editor::new(""));
-                    *self.preview_cache.borrow_mut() = None;
-                    self.source_cache.borrow_mut().clear();
-                    self.word_count_cache.borrow_mut().take();
+                    self.clear_editor_caches();
                     if self.vault.notes.is_empty() {
-                        self.screen = Screen::Vestibule;
+                        self.view.screen = Screen::Vestibule;
                     }
                     self.set_status(format!("Deleted {title}"));
                 }
@@ -595,7 +605,7 @@ impl App {
     }
 
     fn start_search(&mut self) {
-        self.overlay = Some(Overlay::Search {
+        self.view.overlay = Some(Overlay::Search {
             query: String::new(),
             results: self.vault.search(""),
             selected: 0,
@@ -607,17 +617,17 @@ impl App {
     /// figure chosen if it has no links.
     fn back_to_building(&mut self) -> io::Result<()> {
         self.save_current()?;
-        if self.writing >= self.vault.notes.len() {
+        if self.view.writing >= self.vault.notes.len() {
             return Ok(());
         }
-        self.selected = self.writing;
-        self.screen = Screen::Cloister;
+        self.view.selected = self.view.writing;
+        self.view.screen = Screen::Cloister;
         let town = self.town();
-        self.in_building = town
+        self.view.in_building = town
             .places
-            .get(self.selected)
+            .get(self.view.selected)
             .is_some_and(|place| town.buildings[place.building].style.is_some());
-        self.anim.back_at = Some(Instant::now());
+        self.view.anim.back_at = Some(Instant::now());
         Ok(())
     }
 
@@ -627,19 +637,17 @@ impl App {
             return Ok(());
         }
         self.save_current()?;
-        self.selected = index;
-        self.writing = index;
+        self.view.selected = index;
+        self.view.writing = index;
         self.editor = Editor::new(&self.vault.read_body(index)?);
-        *self.preview_cache.borrow_mut() = None;
-        self.source_cache.borrow_mut().clear();
-        self.word_count_cache.borrow_mut().take();
-        self.screen = Screen::Scriptorium;
+        self.clear_editor_caches();
+        self.view.screen = Screen::Scriptorium;
         self.set_status(format!("Opened {}", self.vault.notes[index].path.display()));
         Ok(())
     }
 
     fn keep_cursor_visible(&mut self) {
-        let available = self.view_rows.max(1);
+        let available = self.view.view_rows.max(1);
         if self.editor.row < self.editor.scroll {
             self.editor.scroll = self.editor.row;
         }

@@ -62,7 +62,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
         front.name(buf, field, "Graph");
         frame.render_widget(
             Paragraph::new(vec![
-                mark_line(app.theme),
+                mark_line(app.view.theme),
                 Line::default(),
                 Line::from("No notes yet: nothing to build with.".fg(GRANITE)),
                 Line::from(chips(&[("n", "make the first note")])),
@@ -74,11 +74,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
     }
     let town = app.town_for(storeys);
     let names = names(app, &town);
-    let selected = app.selected.min(notes - 1);
+    let selected = app.view.selected.min(notes - 1);
     let chosen = town.places[selected].building;
-    let moving = app.anim.prev_selected != app.selected;
+    let moving = app.view.anim.prev_selected != app.view.selected;
     let glide = if moving {
-        ease_out_cubic(app.progress(app.anim.select_at, SELECT_MS))
+        ease_out_cubic(app.progress(app.view.anim.select_at, SELECT_MS))
     } else {
         1.0
     };
@@ -87,13 +87,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
     // its miniature growing to the size of its front while the town sinks
     // into the dark; then the front itself comes up out of the dark. Coming
     // out runs the same way back.
-    let depth = if app.in_building {
-        app.progress(app.anim.enter_at, ENTER_MS)
+    let depth = if app.view.in_building {
+        app.progress(app.view.anim.enter_at, ENTER_MS)
     } else {
-        1.0 - app.progress(app.anim.leave_at, ENTER_MS)
+        1.0 - app.progress(app.view.anim.leave_at, ENTER_MS)
     };
     // The page of a note opened from here going back into its place.
-    let returning = app.progress(app.anim.back_at, BACK_MS);
+    let returning = app.progress(app.view.anim.back_at, BACK_MS);
     let front_at = {
         let width = town.buildings[chosen]
             .width
@@ -146,8 +146,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
         }
     } else {
         front.name(frame.buffer_mut(), field, "Graph");
-        let from = (moving && app.anim.prev_selected < notes)
-            .then(|| town.places[app.anim.prev_selected].building)
+        let from = (moving && app.view.anim.prev_selected < notes)
+            .then(|| town.places[app.view.anim.prev_selected].building)
             .filter(|&from| from != chosen);
         let spot = plan::draw(frame, inner, &town, &names, chosen, from, glide);
         if returning < 1.0 {
@@ -169,7 +169,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
         }
     }
     if detail {
-        if app.in_building {
+        if app.view.in_building {
             front.name(frame.buffer_mut(), chamber, "Details");
             draw_chamber(frame, front.inner(chamber, 2), app, &town, &names);
         } else {
@@ -225,7 +225,7 @@ fn page_home(buf: &mut ratatui::buffer::Buffer, area: Rect, to: Rect, app: &App,
     let words = Style::new()
         .fg(mix(mix(GRANITE, IVORY, 0.5), NAVE, e * 0.8))
         .bg(paper);
-    let note = &app.vault.notes[app.writing.min(app.vault.notes.len() - 1)];
+    let note = &app.vault.notes[app.view.writing.min(app.vault.notes.len() - 1)];
     let lines = std::iter::once((note.title.as_str(), title))
         .chain(std::iter::once(("", words)))
         .chain(app.editor.lines.iter().map(|line| (line.as_str(), words)));
@@ -345,7 +345,7 @@ fn draw_building(
 ) -> Rect {
     let notes = app.vault.notes.len();
     let rows = i32::from(inner.height);
-    let selected = app.selected.min(notes - 1);
+    let selected = app.view.selected.min(notes - 1);
     let chosen = town.places[selected].building;
     let building = &town.buildings[chosen];
     let linked: HashSet<usize> = scene
@@ -357,7 +357,7 @@ fn draw_building(
             _ => None,
         })
         .collect();
-    let moving = app.anim.prev_selected != app.selected;
+    let moving = app.view.anim.prev_selected != app.view.selected;
     let gilding = glide;
 
     // The camera: the whole front centred when it fits, otherwise the
@@ -372,10 +372,10 @@ fn draw_building(
         }
     };
     let from = if moving
-        && app.anim.prev_selected < notes
-        && town.places[app.anim.prev_selected].building == chosen
+        && app.view.anim.prev_selected < notes
+        && town.places[app.view.anim.prev_selected].building == chosen
     {
-        camera(app.anim.prev_selected)
+        camera(app.view.anim.prev_selected)
     } else {
         camera(selected)
     };
@@ -487,7 +487,7 @@ fn draw_building(
 /// The chosen building: what it is, where its roads lead, and its notes.
 fn draw_survey(frame: &mut Frame, inner: Rect, app: &App, town: &Town, names: &[String]) {
     let notes = app.vault.notes.len();
-    let selected = app.selected.min(notes - 1);
+    let selected = app.view.selected.min(notes - 1);
     let chosen = town.places[selected].building;
     let building = &town.buildings[chosen];
     let width = usize::from(inner.width);
@@ -586,11 +586,11 @@ fn draw_survey(frame: &mut Frame, inner: Rect, app: &App, town: &Town, names: &[
 
 /// Details of the selected note: links out, links in, and how it begins.
 fn draw_chamber(frame: &mut Frame, inner: Rect, app: &App, town: &Town, names: &[String]) {
-    let Some(note) = app.vault.notes.get(app.selected) else {
+    let Some(note) = app.vault.notes.get(app.view.selected) else {
         return;
     };
     let lookup = app.graph_lookup();
-    let backlinks = lookup.incoming(app.selected);
+    let backlinks = lookup.incoming(app.view.selected);
     let width = usize::from(inner.width);
     let mut lines = vec![
         Line::from(Span::styled(
@@ -611,7 +611,7 @@ fn draw_chamber(frame: &mut Frame, inner: Rect, app: &App, town: &Town, names: &
         ]),
     ];
     // What the note is in the town.
-    if let Some(place) = town.places.get(app.selected) {
+    if let Some(place) = town.places.get(app.view.selected) {
         let building = &town.buildings[place.building];
         let role = match building.style {
             Some(_) => format!(" in {}", names[place.building]),

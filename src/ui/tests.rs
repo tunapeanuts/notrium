@@ -7,11 +7,11 @@ use std::path::PathBuf;
 fn theme_switch_changes_palette_and_backdrop() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), false);
-    app.theme = crate::theme::ThemeId::Stone;
+    app.view.theme = crate::theme::ThemeId::Stone;
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
     terminal.draw(|frame| draw(frame, &app)).unwrap();
     let stone = terminal.backend().buffer().clone();
-    app.theme = crate::theme::ThemeId::Edinburgh;
+    app.view.theme = crate::theme::ThemeId::Edinburgh;
     terminal.draw(|frame| draw(frame, &app)).unwrap();
     let edinburgh = terminal.backend().buffer().clone();
     assert_ne!(stone, edinburgh);
@@ -19,7 +19,7 @@ fn theme_switch_changes_palette_and_backdrop() {
     if std::env::var_os("NOTRIUM_SNAPSHOT").is_some() {
         println!("edinburgh 100x30\n{}", snapshot(&terminal));
     }
-    app.theme = crate::theme::ThemeId::Venice;
+    app.view.theme = crate::theme::ThemeId::Venice;
     terminal.draw(|frame| draw(frame, &app)).unwrap();
     let venice = terminal.backend().buffer();
     assert_ne!(edinburgh, *venice);
@@ -32,10 +32,10 @@ fn every_theme_draws_at_every_size() {
     let mut app = App::new(Vault::open(root).unwrap(), false);
     let mut theme = crate::theme::ThemeId::Stone;
     for _ in 0..3 {
-        app.theme = theme;
+        app.view.theme = theme;
         for (width, height) in [(24, 8), (43, 14), (60, 20), (100, 30), (240, 70)] {
             for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
-                app.screen = screen;
+                app.view.screen = screen;
                 let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
                 terminal.draw(|frame| draw(frame, &app)).unwrap();
             }
@@ -97,20 +97,20 @@ fn dump(terminal: &Terminal<TestBackend>, name: &str) {
 fn the_town_renders_as_a_plan_and_close_up_at_every_size() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), false);
-    app.screen = Screen::Cloister;
+    app.view.screen = Screen::Cloister;
     let buildings = app.town_for(3).buildings.len();
     for (width, height) in [(43, 14), (60, 18), (80, 24), (120, 30), (200, 50)] {
         for inside in [false, true] {
-            app.in_building = inside;
+            app.view.in_building = inside;
             for building in 0..buildings {
-                app.selected = app.town_for(3).buildings[building].hub;
+                app.view.selected = app.town_for(3).buildings[building].hub;
                 let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
                 terminal.draw(|frame| draw(frame, &app)).unwrap();
                 let snapshot = snapshot(&terminal);
                 // The chosen note's name shows: beneath its piece inside,
                 // and in the Building pane's list on the plan.
                 if inside && width >= 80 || width >= 120 {
-                    let title = &app.vault.notes[app.selected].title;
+                    let title = &app.vault.notes[app.view.selected].title;
                     let name = truncate(title, 15);
                     assert!(
                         snapshot.contains(name.trim_end_matches('…')),
@@ -123,9 +123,9 @@ fn the_town_renders_as_a_plan_and_close_up_at_every_size() {
     // An empty vault has no town to draw.
     let path = std::env::temp_dir().join(format!("notrium-empty-town-{}", std::process::id()));
     let mut empty = App::new(Vault::open(path.clone()).unwrap(), false);
-    empty.screen = Screen::Cloister;
+    empty.view.screen = Screen::Cloister;
     for inside in [false, true] {
-        empty.in_building = inside;
+        empty.view.in_building = inside;
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         terminal.draw(|frame| draw(frame, &empty)).unwrap();
         assert!(snapshot(&terminal).contains("nothing to build with"));
@@ -144,19 +144,19 @@ fn dump_town_for_review() {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault"));
     let mut app = App::new(Vault::open(root).unwrap(), true);
-    app.screen = Screen::Cloister;
+    app.view.screen = Screen::Cloister;
     let town = app.town_for(3);
     let built = town.buildings.iter().filter(|b| b.style.is_some()).count();
     let last = town.buildings.len() - 1;
     for (name, building) in [("", 0), ("Far", built.max(1) - 1), ("Figure", last)] {
-        app.selected = town.buildings[building].hub;
-        app.anim.prev_selected = app.selected;
+        app.view.selected = town.buildings[building].hub;
+        app.view.anim.prev_selected = app.view.selected;
         for (width, height) in [(100, 30), (160, 40), (200, 50)] {
             for inside in [false, true] {
                 if inside && town.buildings[building].style.is_none() {
                     continue;
                 }
-                app.in_building = inside;
+                app.view.in_building = inside;
                 let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
                 terminal.draw(|frame| draw(frame, &app)).unwrap();
                 let view = if inside { "Building" } else { "Plan" };
@@ -165,30 +165,31 @@ fn dump_town_for_review() {
         }
     }
     // Going into the first building, a frame at each stage of it.
-    app.selected = town.buildings[0].hub;
-    app.anim.prev_selected = app.selected;
-    app.in_building = true;
+    app.view.selected = town.buildings[0].hub;
+    app.view.anim.prev_selected = app.view.selected;
+    app.view.in_building = true;
     for step in [1, 3, 5, 7, 9] {
         let ago = std::time::Duration::from_millis(crate::ENTER_MS * step / 10);
-        app.anim.enter_at = std::time::Instant::now().checked_sub(ago);
+        app.view.anim.enter_at = std::time::Instant::now().checked_sub(ago);
         let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
         terminal.draw(|frame| draw(frame, &app)).unwrap();
         dump(&terminal, &format!("TownEnter{step}-160x40"));
     }
     // Coming out of it again; and the page of its portal, opened, going
     // back into its place.
-    app.anim.enter_at = None;
-    app.writing = app.selected;
-    app.editor = crate::editor::Editor::new(&app.vault.read_body(app.selected).unwrap());
+    app.view.anim.enter_at = None;
+    app.view.writing = app.view.selected;
+    app.editor = crate::editor::Editor::new(&app.vault.read_body(app.view.selected).unwrap());
     for (what, inside, ms) in [
         ("Leave", false, crate::ENTER_MS),
         ("Back", true, crate::BACK_MS),
     ] {
-        app.in_building = inside;
+        app.view.in_building = inside;
         for step in [2, 5, 8] {
             let ago = std::time::Duration::from_millis(ms * step / 10);
             let at = std::time::Instant::now().checked_sub(ago);
-            (app.anim.leave_at, app.anim.back_at) = if inside { (None, at) } else { (at, None) };
+            (app.view.anim.leave_at, app.view.anim.back_at) =
+                if inside { (None, at) } else { (at, None) };
             let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
             terminal.draw(|frame| draw(frame, &app)).unwrap();
             dump(&terminal, &format!("Town{what}{step}-160x40"));
@@ -203,12 +204,12 @@ fn dump_frames_for_review() {
     }
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), true);
-    app.anim.clock = 7.4;
+    app.view.anim.clock = 7.4;
     if let Some(theme) = std::env::var("NOTRIUM_DUMP_THEME")
         .ok()
         .and_then(|name| crate::theme::ThemeId::parse(&name))
     {
-        app.theme = theme;
+        app.view.theme = theme;
     }
     let centre = app
         .vault
@@ -219,11 +220,11 @@ fn dump_frames_for_review() {
     app.editor = crate::editor::Editor::new(&app.vault.read_body(centre).unwrap());
     for (width, height) in [(43, 14), (100, 30), (140, 40), (180, 44)] {
         for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
-            app.screen = screen;
-            app.selected = centre;
-            app.writing = centre;
-            app.anim.prev_selected = centre;
-            app.preview = width >= 140;
+            app.view.screen = screen;
+            app.view.selected = centre;
+            app.view.writing = centre;
+            app.view.anim.prev_selected = centre;
+            app.view.preview = width >= 140;
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
             terminal.draw(|frame| draw(frame, &app)).unwrap();
             dump(&terminal, &format!("{screen:?}-{width}x{height}"));
@@ -231,21 +232,21 @@ fn dump_frames_for_review() {
     }
     // A short note, so the bay behind the page shows whole, through a
     // few moments of the boat's stroke.
-    app.screen = Screen::Scriptorium;
-    app.preview = false;
+    app.view.screen = Screen::Scriptorium;
+    app.view.preview = false;
     app.editor = crate::editor::Editor::new("# Tide\n\nThe bay at dusk.");
     for clock in [7.4, 9.0, 10.2, 60.0] {
-        app.anim.clock = clock;
+        app.view.anim.clock = clock;
         for (width, height) in [(100, 30), (180, 44)] {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
             terminal.draw(|frame| draw(frame, &app)).unwrap();
             dump(&terminal, &format!("Bay{clock}-{width}x{height}"));
         }
     }
-    app.anim.clock = 7.4;
+    app.view.anim.clock = 7.4;
     app.editor = crate::editor::Editor::new(&app.vault.read_body(centre).unwrap());
-    app.selected = centre;
-    app.preview = true;
+    app.view.selected = centre;
+    app.view.preview = true;
     let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
     terminal.draw(|frame| draw(frame, &app)).unwrap();
     dump(&terminal, "Preview-160x40");
@@ -265,20 +266,20 @@ fn dump_frames_for_review() {
     app.editor.scroll = 0;
     app.editor.row = 0;
     app.editor = crate::editor::Editor::new(&saved.join("\n"));
-    app.preview = false;
+    app.view.preview = false;
     app.editor.mode = crate::editor::Mode::Insert;
     app.editor.row = 2;
     app.editor.col = 20;
     let now = Instant::now();
     for (i, col) in (14..20).enumerate() {
-        app.anim.ink.push((
+        app.view.anim.ink.push((
             2,
             col,
             now - std::time::Duration::from_millis(100 * (6 - i as u64)),
         ));
     }
     app.editor.modified = true;
-    app.last_edit = Some(now - std::time::Duration::from_millis(300));
+    app.view.last_edit = Some(now - std::time::Duration::from_millis(300));
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
     terminal.draw(|frame| draw(frame, &app)).unwrap();
     dump(&terminal, "Insert-100x30");
@@ -302,7 +303,7 @@ fn dump_frames_for_review() {
             },
         ),
     ] {
-        app.overlay = Some(overlay);
+        app.view.overlay = Some(overlay);
         let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
         terminal.draw(|frame| draw(frame, &app)).unwrap();
         dump(&terminal, &format!("Overlay{name}-100x30"));
@@ -315,10 +316,10 @@ fn all_three_screens_render_at_the_minimum_and_typical_sizes() {
     let mut app = App::new(Vault::open(root).unwrap(), false);
     for (width, height) in [(43, 14), (80, 24), (105, 30), (160, 45)] {
         for preview in [false, true] {
-            app.preview = preview;
+            app.view.preview = preview;
             for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
                 let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-                app.screen = screen;
+                app.view.screen = screen;
                 terminal.draw(|frame| draw(frame, &app)).unwrap();
                 let snapshot = snapshot(&terminal);
                 assert!(snapshot.contains("NOTRIUM"), "{snapshot}");
@@ -334,19 +335,19 @@ fn all_three_screens_render_at_the_minimum_and_typical_sizes() {
 fn scriptorium_holds_together_at_every_width() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), false);
-    app.screen = Screen::Scriptorium;
-    app.selected = app
+    app.view.screen = Screen::Scriptorium;
+    app.view.selected = app
         .vault
         .notes
         .iter()
         .position(|note| note.title == "Cloisters")
         .unwrap();
-    app.writing = app.selected;
-    app.editor = crate::editor::Editor::new(&app.vault.read_body(app.selected).unwrap());
+    app.view.writing = app.view.selected;
+    app.editor = crate::editor::Editor::new(&app.vault.read_body(app.view.selected).unwrap());
     for width in MIN_WIDTH..=200 {
         for height in [MIN_HEIGHT, 17, 18, 30] {
             for preview in [false, true] {
-                app.preview = preview;
+                app.view.preview = preview;
                 let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
                 terminal.draw(|frame| draw(frame, &app)).unwrap();
                 let snapshot = snapshot(&terminal);
@@ -383,7 +384,7 @@ fn overlays_render_over_every_screen() {
             crate::Overlay::DeleteConfirm,
             crate::Overlay::Help,
         ] {
-            app.overlay = Some(overlay);
+            app.view.overlay = Some(overlay);
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
             terminal.draw(|frame| draw(frame, &app)).unwrap();
             if std::env::var_os("NOTRIUM_SNAPSHOT").is_some() && width == 100 {
@@ -398,13 +399,13 @@ fn animations_render_mid_flight() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), true);
     let now = Instant::now();
-    app.anim.screen_at = Some(now);
-    app.anim.select_at = Some(now);
-    app.anim.prev_selected = 1;
-    app.anim.saved_at = Some(now);
-    app.anim.clock = 12.3;
+    app.view.anim.screen_at = Some(now);
+    app.view.anim.select_at = Some(now);
+    app.view.anim.prev_selected = 1;
+    app.view.anim.saved_at = Some(now);
+    app.view.anim.clock = 12.3;
     for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
-        app.screen = screen;
+        app.view.screen = screen;
         let mut terminal = Terminal::new(TestBackend::new(90, 28)).unwrap();
         terminal.draw(|frame| draw(frame, &app)).unwrap();
     }
@@ -414,7 +415,7 @@ fn animations_render_mid_flight() {
 fn long_unicode_line_scrolls_with_the_cursor() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), false);
-    app.screen = Screen::Scriptorium;
+    app.view.screen = Screen::Scriptorium;
     app.editor.lines[0] = format!("{}終", "a".repeat(50));
     app.editor.col = 50;
 

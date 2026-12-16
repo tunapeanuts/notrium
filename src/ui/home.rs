@@ -52,10 +52,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     let panels = if scenic {
         let free = area.height - height;
         let horizon = free * 11 / 20;
-        match app.theme {
-            ThemeId::Stone => bay::panorama(frame, area, horizon, app.anim.clock),
-            ThemeId::Edinburgh => edinburgh::panorama(frame, area, horizon, app.anim.clock),
-            ThemeId::Venice => venice::panorama(frame, area, horizon, app.anim.clock),
+        match app.view.theme {
+            ThemeId::Stone => bay::panorama(frame, area, horizon, app.view.anim.clock),
+            ThemeId::Edinburgh => edinburgh::panorama(frame, area, horizon, app.view.anim.clock),
+            ThemeId::Venice => venice::panorama(frame, area, horizon, app.view.anim.clock),
         }
         Rect::new(
             area.x + (area.width - width) / 2,
@@ -75,7 +75,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
         frame.render_widget(Clear, right);
         draw_folders(frame, left, app, scene, &folders);
         draw_content(frame, right, app, &folders);
-    } else if app.home_on_folders {
+    } else if app.view.home_on_folders {
         frame.render_widget(Clear, panels);
         draw_folders(frame, panels, app, scene, &folders);
     } else {
@@ -94,10 +94,10 @@ fn draw_content(frame: &mut Frame, area: Rect, app: &App, folders: &[(Folder, us
 
 fn draw_calendar(frame: &mut Frame, area: Rect, app: &App, folders: &[(Folder, usize)]) {
     let folder = &chosen_folder(app, folders).0;
-    let block = home_pane(folder.label(), "▦", !app.home_on_folders);
+    let block = home_pane(folder.label(), "▦", !app.view.home_on_folders);
     let inner = block.inner(area);
-    let dates = app.calendar_cache.get(&app.vault, folder);
-    let selected = app.calendar_date;
+    let dates = app.calendar_dates(folder);
+    let selected = app.view.calendar_date;
     let first = calendar::grid_start(selected);
     let today = calendar::today();
     let mut lines = vec![
@@ -157,7 +157,7 @@ fn draw_calendar(frame: &mut Frame, area: Rect, app: &App, folders: &[(Folder, u
 
 /// The folder chosen on the home screen, kept in range.
 fn chosen_folder<'a>(app: &App, folders: &'a [(Folder, usize)]) -> &'a (Folder, usize) {
-    &folders[app.home_folder.min(folders.len() - 1)]
+    &folders[app.view.home_folder.min(folders.len() - 1)]
 }
 
 /// A pane on the home screen, its border brighter while it has the keys.
@@ -188,7 +188,7 @@ fn chosen_style(focused: bool) -> (Line<'static>, Style) {
 /// The chosen folder's notes, most recent first.
 fn draw_notes(frame: &mut Frame, area: Rect, app: &App, folders: &[(Folder, usize)]) {
     let folder = &chosen_folder(app, folders).0;
-    let focused = !app.home_on_folders;
+    let focused = !app.view.home_on_folders;
     let block = home_pane(folder.label(), "✦", focused);
     let inner_width = usize::from(block.inner(area).width).saturating_sub(2);
     let notes = app.vault.notes_in(folder);
@@ -205,7 +205,7 @@ fn draw_notes(frame: &mut Frame, area: Rect, app: &App, folders: &[(Folder, usiz
         );
         return;
     }
-    let selected = app.home_selected.min(notes.len() - 1);
+    let selected = app.view.home_selected.min(notes.len() - 1);
     let visible = usize::from(block.inner(area).height).max(1);
     let start = selected
         .saturating_sub(visible / 2)
@@ -248,7 +248,7 @@ fn draw_folders(
     scene: &Scene,
     folders: &[(Folder, usize)],
 ) {
-    let focused = app.home_on_folders;
+    let focused = app.view.home_on_folders;
     let block = home_pane("Folders", "◈", focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -283,7 +283,7 @@ fn draw_folders(
         .collect();
     let (symbol, style) = chosen_style(focused);
     let mut state =
-        ListState::default().with_selected(Some(app.home_folder.min(folders.len() - 1)));
+        ListState::default().with_selected(Some(app.view.home_folder.min(folders.len() - 1)));
     frame.render_stateful_widget(
         List::new(items)
             .highlight_symbol(symbol)

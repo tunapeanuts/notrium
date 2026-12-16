@@ -2,7 +2,9 @@
 
 ## 現在の構成
 
-`Vault` が Markdown ファイルの索引と小さな本文を保持し、`Editor` が編集中の行と Undo 履歴を持つ。`App` の状態と描画キャッシュは `main.rs`、キー入力による遷移は `app_input.rs`、保存処理は `app_storage.rs`、端末イベントとタイマーは `app_runtime.rs` に分けた。入力処理とタイマーは端末なしでテストできる。`ui` が各画面を描き、`graph` が WikiLink から建物の配置を作る。編集内容を保存すると通常の `.md` ファイルが更新され、Vault がリンクと更新時刻を反映する。
+`Vault` が Markdown ファイルの索引と小さな本文を保持し、`Editor` が編集中の行と Undo 履歴を持つ。`main.rs` は起動引数を処理して `App` を起動する。`app/mod.rs` が Vault、Editor、設定とバックアップを組み合わせ、`app/state.rs` が画面選択・操作位置・アニメーションなどのセッション状態を持つ。`app/cache.rs` は Graph、プレビュー、本文、カレンダーなどの派生データを保持し、各データの更新番号や表示条件で再利用を判定する。`app/input.rs` がキー入力による遷移、`app/storage.rs` が保存、`app/runtime.rs` が端末イベントとタイマーを扱う。入力処理とタイマーは端末なしでテストできる。`ui` が各画面を描き、`graph` が WikiLink から建物の配置を作る。編集内容を保存すると通常の `.md` ファイルが更新され、Vault がリンクと更新時刻を反映する。
+
+`App` は `ViewState` と `AppCaches` をそれぞれ一つのフィールドとして所有する。描画器は画面状態を読み、入力処理がそれを更新する。キャッシュの内部は `app/cache.rs` に閉じ、画面側は `App` の取得メソッドから結果を受け取る。`app/tests.rs` には入力・保存・キャッシュ更新の結合テストを置く。
 
 `Editor` のキー解釈は `editor/input.rs`、数式の記号変換と二次元組版はそれぞれ `ui/math/symbols.rs` と `ui/math/block.rs` に分けた。大きなテスト群は各モジュールの `tests.rs` に置き、動作と画面描画を同じモジュールの公開範囲で検証する。
 

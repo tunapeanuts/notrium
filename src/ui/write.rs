@@ -86,7 +86,7 @@ impl SourceCache {
 }
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) -> usize {
-    let show_preview = app.preview && area.width >= 76;
+    let show_preview = app.view.preview && area.width >= 76;
     let front = Facade::new(area);
     let (nave, column, preview) = if show_preview {
         let [nave, column, preview] = front.bays.layout(&Layout::horizontal([
@@ -99,10 +99,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) -> usize {
         (front.bays, None, None)
     };
     frame.render_widget(Block::new().style(Style::new().bg(NAVE)), nave);
-    match app.theme {
-        ThemeId::Stone => bay::draw(frame, nave, app.anim.clock),
-        ThemeId::Edinburgh => edinburgh::draw(frame, nave, app.anim.clock),
-        ThemeId::Venice => venice::draw(frame, nave, app.anim.clock),
+    match app.view.theme {
+        ThemeId::Stone => bay::draw(frame, nave, app.view.anim.clock),
+        ThemeId::Edinburgh => edinburgh::draw(frame, nave, app.view.anim.clock),
+        ThemeId::Venice => venice::draw(frame, nave, app.view.anim.clock),
     }
 
     // Cornice and plinth take on the colour of the current mode over the page.
@@ -128,7 +128,7 @@ fn thin_scrollbar(color: Color) -> Scrollbar<'static> {
 
 fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) -> usize {
     let accent = live_mode_color(app);
-    let Some(note) = app.vault.notes.get(app.writing) else {
+    let Some(note) = app.vault.notes.get(app.view.writing) else {
         frame.render_widget(
             Paragraph::new(vec![
                 Line::default(),
@@ -237,7 +237,7 @@ fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) -> usize 
     }
 
     // Fresh ink catches the light for a moment, then dries to the page.
-    for &(row, col, at) in &app.anim.ink {
+    for &(row, col, at) in &app.view.anim.ink {
         let t = app.progress(Some(at), INK_MS);
         if t >= 1.0
             || row < app.editor.scroll

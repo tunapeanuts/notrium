@@ -1,0 +1,69 @@
+//! Application state and operations around a local vault.
+
+mod cache;
+mod input;
+mod runtime;
+mod state;
+mod storage;
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    backup,
+    editor::Editor,
+    settings::Settings,
+    theme::ThemeId,
+    vault::{self, Vault},
+};
+use cache::AppCaches;
+pub(crate) use state::{
+    AUTOSAVE_MS, BACK_MS, ENTER_MS, INK_MS, MODE_MS, OVERLAY_MS, Overlay, SAVE_MS, SCREEN_MS,
+    SELECT_MS, Screen, ViewState,
+};
+use std::time::{Duration, Instant};
+
+pub(crate) struct App {
+    pub vault: Vault,
+    pub editor: Editor,
+    pub settings: Settings,
+    pub backup: backup::GitBackup,
+    pub view: ViewState,
+    caches: AppCaches,
+}
+
+impl App {
+    pub(crate) fn new(vault: Vault, motion: bool) -> Self {
+        let theme = ThemeId::load(&vault.root);
+        let settings = Settings::load(&vault.root);
+        let backup = backup::GitBackup::load(&vault.root);
+        let editor = vault
+            .notes
+            .first()
+            .map(|_| Editor::new(&vault.read_body(0).unwrap_or_default()))
+            .unwrap_or_else(|| Editor::new(""));
+        let status = if let Err(error) = &settings {
+            format!("Settings could not be read: {error}")
+        } else if let Err(error) = &backup {
+            format!("Git backup queue could not be read: {error}")
+        } else {
+            format!("{} Markdown notes  ·  local vault", vault.notes.len())
+        };
+        Self {
+            vault,
+            editor,
+            settings: settings.unwrap_or_default(),
+            backup: backup.unwrap_or_default(),
+            view: ViewState::new(status, theme, motion),
+            caches: AppCaches::default(),
+        }
+    }
+
+    pub(crate) fn set_status(&mut self, status: String) {
+        self.view.status = status;
+        self.view.status_until = Some(Instant::now() + Duration::from_secs(2));
+    }
+
+    pub(crate) fn calendar_for(&self, folder: &vault::Folder) -> bool {
+        matches!(folder, vault::Folder::Named(name) if self.settings.calendar_folders.contains(name))
+    }
+}

@@ -74,8 +74,8 @@ pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
     let area = frame.area();
     frame.render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
-        draw_small(frame, area, app.theme);
-        app.theme.colorize(frame.buffer_mut(), area);
+        draw_small(frame, area, app.view.theme);
+        app.view.theme.colorize(frame.buffer_mut(), area);
         return ViewMetrics::default();
     }
     let [header, body, status] = area.layout(&Layout::vertical([
@@ -85,7 +85,7 @@ pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
     ]));
     let scene = Scene::new(app);
     draw_header(frame, header, app);
-    let metrics = match app.screen {
+    let metrics = match app.view.screen {
         Screen::Vestibule => {
             home::draw(frame, body, app, &scene);
             ViewMetrics::default()
@@ -99,15 +99,15 @@ pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
             graph_storeys: Some(cloister::draw(frame, body, app, &scene)),
         },
     };
-    let entering = app.progress(app.anim.screen_at, SCREEN_MS);
+    let entering = app.progress(app.view.anim.screen_at, SCREEN_MS);
     if entering < 1.0 {
         fx::reveal(frame.buffer_mut(), body, ease_out_cubic(entering));
     }
     draw_status(frame, status, app, &scene);
-    if let Some(overlay) = &app.overlay {
+    if let Some(overlay) = &app.view.overlay {
         overlay::draw(frame, area, app, overlay);
     }
-    app.theme.colorize(frame.buffer_mut(), area);
+    app.view.theme.colorize(frame.buffer_mut(), area);
     metrics
 }
 
@@ -239,7 +239,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         Constraint::Fill(1),
         Constraint::Length(1),
     ]));
-    let brand = brand_line(app.theme);
+    let brand = brand_line(app.view.theme);
     let brand_width = brand.width() as u16 + 3;
     frame.render_widget(
         brand,
@@ -273,7 +273,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         Constraint::Min(0),
         Constraint::Length(place_width),
     ]));
-    let selected = screen_index(app.screen);
+    let selected = screen_index(app.view.screen);
     frame.render_widget(
         Tabs::new(titles.iter().map(|title| Line::from(*title)))
             .select(selected)
@@ -298,9 +298,9 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
             })
             .collect()
     };
-    let from = positions[screen_index(app.anim.prev_screen)];
+    let from = positions[screen_index(app.view.anim.prev_screen)];
     let to = positions[selected];
-    let t = ease_in_out(app.progress(app.anim.screen_at, SCREEN_MS));
+    let t = ease_in_out(app.progress(app.view.anim.screen_at, SCREEN_MS));
     let start = from.0 + (to.0 - from.0) * t;
     let width = from.1 + (to.1 - from.1) * t;
     let buf = frame.buffer_mut();
@@ -328,9 +328,9 @@ pub fn mode_color(mode: Mode) -> Color {
 
 /// The current mode colour, blended from the previous one while it changes.
 pub fn live_mode_color(app: &App) -> Color {
-    let t = ease_in_out(app.progress(app.anim.mode_at, MODE_MS));
+    let t = ease_in_out(app.progress(app.view.anim.mode_at, MODE_MS));
     mix(
-        mode_color(app.anim.prev_mode),
+        mode_color(app.view.anim.prev_mode),
         mode_color(app.editor.mode),
         t,
     )
@@ -338,8 +338,8 @@ pub fn live_mode_color(app: &App) -> Color {
 
 fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     frame.render_widget(Block::new().style(Style::new().bg(NAVE)), area);
-    let writing = app.screen == Screen::Scriptorium;
-    let (label, pill) = match app.screen {
+    let writing = app.view.screen == Screen::Scriptorium;
+    let (label, pill) = match app.view.screen {
         Screen::Scriptorium => (
             match app.editor.mode {
                 Mode::Normal => "NORMAL",
@@ -365,7 +365,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     let mut right = Vec::new();
     if writing && !app.vault.notes.is_empty() {
         if app.editor.modified {
-            if let Some(edited) = app.last_edit {
+            if let Some(edited) = app.view.last_edit {
                 let t = (edited.elapsed().as_millis() as f32 / AUTOSAVE_MS as f32).min(1.0);
                 let filled = (t * 5.0).round() as usize;
                 right.push(Span::styled(
@@ -377,7 +377,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
                 right.push(Span::styled("● unsaved  ", Style::new().fg(TAWNY)));
             }
         } else {
-            let fresh = 1.0 - app.progress(app.anim.saved_at, SAVE_MS * 2);
+            let fresh = 1.0 - app.progress(app.view.anim.saved_at, SAVE_MS * 2);
             right.push(Span::styled(
                 "✓ saved  ",
                 Style::new().fg(mix(GRANITE, SEA, fresh.max(0.35))),
@@ -401,18 +401,18 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
             Style::new().fg(IVORY).bold(),
         ));
         left.push(Span::styled("▏", Style::new().fg(TAWNY)));
-    } else if let Some(until) = app.status_until.filter(|until| *until > now) {
+    } else if let Some(until) = app.view.status_until.filter(|until| *until > now) {
         let remaining = (until - now).as_secs_f32() / 2.0;
         left.push(Span::styled(
             "✦ ",
             Style::new().fg(mix(GRANITE, TAWNY, remaining)),
         ));
         left.push(Span::styled(
-            short_status(&app.status),
+            short_status(&app.view.status),
             Style::new().fg(mix(GRANITE, IVORY, remaining.min(1.0))),
         ));
     } else {
-        let hints: &[(&str, &str)] = match (app.screen, area.width < 70) {
+        let hints: &[(&str, &str)] = match (app.view.screen, area.width < 70) {
             (Screen::Vestibule, true) => &[("n", "new"), ("Tab", "folders"), ("?", "help")],
             (Screen::Vestibule, false) => &[
                 ("n", "new"),
@@ -433,8 +433,10 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
                 (":q", "home"),
                 ("?", "help"),
             ],
-            (Screen::Cloister, true) if app.in_building => &[("hjkl", "move"), ("Esc", "plan")],
-            (Screen::Cloister, false) if app.in_building => &[
+            (Screen::Cloister, true) if app.view.in_building => {
+                &[("hjkl", "move"), ("Esc", "plan")]
+            }
+            (Screen::Cloister, false) if app.view.in_building => &[
                 ("h j k l", "move"),
                 ("↵", "open"),
                 ("Esc", "town plan"),
@@ -484,7 +486,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     frame.render_widget(right.right_aligned(), right_area);
 
     // A short gold light runs along the bar when a note is saved.
-    let saved = app.progress(app.anim.saved_at, SAVE_MS);
+    let saved = app.progress(app.view.anim.saved_at, SAVE_MS);
     if saved < 1.0 {
         fx::sweep(
             frame.buffer_mut(),
