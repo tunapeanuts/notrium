@@ -1,7 +1,11 @@
 # notrium
 
-ターミナルで動く、ローカルの Markdown ノートです。
+ターミナルで動く、ローカルの Markdown エディタです。
 画面は古いヨーロッパの建築のように描かれます。
+
+[![CI](https://github.com/tunapeanuts/notrium/actions/workflows/ci.yml/badge.svg)](https://github.com/tunapeanuts/notrium/actions/workflows/ci.yml)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#ライセンス)
+[![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](https://www.rust-lang.org)
 
 [English](README.md)
 
@@ -39,7 +43,7 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 
 ## エディタ
 
-![左に Markdown の原文、右にそのプレビューを並べた Editor](docs/images/editor.png)
+![Editor。左に Vault のフォルダとメモのツリー、中央に Markdown の原文、右にそのプレビューが並ぶ](docs/images/editor.png)
 
 ## メモで町をつくる
 

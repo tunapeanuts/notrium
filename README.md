@@ -2,6 +2,10 @@
 
 A local-first Markdown editor for the terminal, drawn like old European architecture.
 
+[![CI](https://github.com/tunapeanuts/notrium/actions/workflows/ci.yml/badge.svg)](https://github.com/tunapeanuts/notrium/actions/workflows/ci.yml)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+[![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](https://www.rust-lang.org)
+
 [日本語](README.ja.md)
 
 ![The home screen in the Venice theme: the Grand Canal behind the folder and note lists](docs/images/home-venice.png)
@@ -24,7 +28,7 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 
 ## The editor
 
-![The editor with the Markdown source on the left and its preview on the right](docs/images/editor.png)
+![The editor: the tree of the vault's folders and notes on the left, the Markdown source in the middle and its preview on the right](docs/images/editor.png)
 
 ## Build a town
 
