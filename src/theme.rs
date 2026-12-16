@@ -19,8 +19,8 @@ pub enum ThemeId {
     /// Edinburgh at the end of a summer evening: honey sandstone, the black
     /// crag under the castle, slate roofs and the blue of the saltire.
     Edinburgh,
-    /// Venice on a clear day: the green of the canal, white Istrian stone,
-    /// terracotta and ochre plaster under a blue sky.
+    /// Venice on a fair day under thin cloud: the green of the canal, white
+    /// Istrian stone, terracotta and ochre plaster under a soft blue sky.
     Venice,
 }
 

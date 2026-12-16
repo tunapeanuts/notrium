@@ -1,5 +1,5 @@
 //! Venice behind the page, for the Venice theme. The home screen looks down
-//! the Grand Canal on a clear day: the palaces of both banks drawing
+//! the Grand Canal on a fair day under thin high cloud: the palaces of both banks drawing
 //! together toward its mouth, where the great dome of the Salute rises white
 //! against the sky with its lesser dome and two bell towers, the customs
 //! house's tower and golden ball on the point beside it, and the green water
@@ -26,19 +26,22 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::Rgb(r, g, b)
 }
 
-// The sky of a clear day, deep overhead and pale along the water, and its
-// clouds, white with grey undersides.
-const ZENITH: Color = rgb(58, 108, 170);
-const HORIZON: Color = rgb(184, 206, 222);
-const CLOUD: Color = rgb(244, 243, 238);
-const CLOUD_SHADE: Color = rgb(170, 180, 194);
+// The sky of a fair day with high thin cloud in it: a soft blue overhead,
+// pale grey along the water, and heaped clouds, white going grey beneath.
+const ZENITH: Color = rgb(80, 114, 154);
+const HORIZON: Color = rgb(178, 188, 196);
+const CLOUD: Color = rgb(230, 230, 228);
+const CLOUD_SHADE: Color = rgb(150, 158, 170);
 /// The air down the canal, which pales whatever is far.
-const HAZE: Color = rgb(200, 212, 220);
+const HAZE: Color = rgb(184, 192, 198);
 /// The canal, pale where it meets the sky and deep green at the foot.
-const WATER_FAR: Color = rgb(128, 178, 168);
-const WATER: Color = rgb(66, 146, 136);
-const WATER_NEAR: Color = rgb(36, 106, 104);
-const FOAM: Color = rgb(228, 238, 232);
+const WATER_FAR: Color = rgb(120, 162, 154);
+const WATER: Color = rgb(66, 134, 126);
+const WATER_NEAR: Color = rgb(38, 98, 96);
+const FOAM: Color = rgb(214, 222, 218);
+/// The light of the day over everything: a sun through thin cloud, which
+/// holds the whites down and greys the colours a little.
+const VEIL: Color = rgb(140, 146, 150);
 /// The plaster of the palaces: terracotta, ochre, cream, faded rose,
 /// Venetian red and sand.
 const PLASTER: [Color; 6] = [
@@ -525,13 +528,13 @@ impl View {
             Bank {
                 side: -1.0,
                 slope: left,
-                sun: 0.84,
+                sun: 0.8,
                 palaces: palaces(0.5 * depth(left, vanish), depth(left, width * 0.1), 61),
             },
             Bank {
                 side: 1.0,
                 slope: right,
-                sun: 1.0,
+                sun: 0.92,
                 palaces: palaces(
                     0.5 * depth(right, width - vanish),
                     depth(right, width * 0.012),
@@ -652,6 +655,10 @@ impl View {
             (0.6, 0.3, 0.16),
             (0.88, 0.62, 0.14),
             (0.32, 0.78, 0.1),
+            (0.42, 0.36, 0.18),
+            (0.78, 0.44, 0.18),
+            (0.98, 0.3, 0.14),
+            (0.24, 0.28, 0.12),
         ] {
             let centre = (cx * self.width + self.clock * 0.02 + self.width * 0.25).rem_euclid(span)
                 - self.width * 0.25;
@@ -868,8 +875,14 @@ impl View {
     }
 
     /// The colour of the pixel `x` across and `row` down: the nearest
-    /// thing there.
+    /// thing there, in the day's soft light.
     fn pixel(&self, x: f64, row: f64) -> Color {
+        mix(mix(self.scene(x, row), VEIL, 0.14), rgb(0, 0, 0), 0.06)
+    }
+
+    /// The nearest thing at the pixel `x` across and `row` down, before the
+    /// day's light falls on it.
+    fn scene(&self, x: f64, row: f64) -> Color {
         let (x, row) = (x + 0.5, row + 0.5);
         for boat in &self.boats {
             if let Some(color) = self.craft(boat, x, row) {
