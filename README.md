@@ -30,6 +30,15 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 
 ![The editor: the tree of the vault's folders and notes on the left, the Markdown source in the middle and its preview on the right](docs/images/editor.png)
 
+## Themes
+
+| `mont-saint-michel` | `edinburgh` | `venice` |
+| --- | --- | --- |
+| ![Mont-Saint-Michel at dusk across the bay](docs/images/home-mont-saint-michel.png) | ![Edinburgh Castle on its crag above the evening town](docs/images/home-edinburgh.png) | ![The Grand Canal in Venice with the dome of the Salute](docs/images/home-venice.png) |
+
+Press `t` on the Home and Graph screens, or `Ctrl+T` anywhere, to move to the next theme.
+The choice is saved in the vault, and `--theme` sets one for a single session.
+
 ## Build a town
 
 The Graph draws the vault as a walled town, and the town grows as you write.
@@ -57,15 +66,6 @@ The chosen note's links and backlinks are listed beside it.
 | A chain of chapters, built Gothic | Recipes round one note, built Baroque |
 | --- | --- |
 | ![A tall Gothic building whose windows are the chapters of a novel, the middle chapter as its doorway](docs/images/graph-gothic.png) | ![A wide Baroque building under a dome, each recipe a statue in a niche and the note that lists them the doorway](docs/images/graph-baroque.png) |
-
-## Themes
-
-| `mont-saint-michel` | `edinburgh` | `venice` |
-| --- | --- | --- |
-| ![Mont-Saint-Michel at dusk across the bay](docs/images/home-mont-saint-michel.png) | ![Edinburgh Castle on its crag above the evening town](docs/images/home-edinburgh.png) | ![The Grand Canal in Venice with the dome of the Salute](docs/images/home-venice.png) |
-
-Press `t` on the Home and Graph screens, or `Ctrl+T` anywhere, to move to the next theme.
-The choice is saved in the vault, and `--theme` sets one for a single session.
 
 ## Install
 

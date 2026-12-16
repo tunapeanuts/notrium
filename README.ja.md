@@ -45,6 +45,16 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 
 ![Editor。左に Vault のフォルダとメモのツリー、中央に Markdown の原文、右にそのプレビューが並ぶ](docs/images/editor.png)
 
+## テーマ
+
+| `mont-saint-michel` | `edinburgh` | `venice` |
+| --- | --- | --- |
+| ![湾の向こうに見える夕暮れのモン・サン＝ミシェル](docs/images/home-mont-saint-michel.png) | ![夕方の町の上、岩山に建つエディンバラ城](docs/images/home-edinburgh.png) | ![サルーテ聖堂の円屋根が見えるベネチアの大運河](docs/images/home-venice.png) |
+
+Home と Graph では `t`、どの画面でも `Ctrl+T` を押すと、次のテーマに切り替わります。
+選んだテーマは Vault に保存されます。
+`--theme` を付けると、その起動のあいだだけテーマを指定できます。
+
 ## メモで町をつくる
 
 Graph は Vault を城壁に囲まれた町として描きます。
@@ -73,16 +83,6 @@ Graph は Vault を城壁に囲まれた町として描きます。
 | 章を鎖のようにつないだゴシック | 1 つのメモにレシピを集めたバロック |
 | --- | --- |
 | ![小説の章が窓になった背の高いゴシックの建物。真ん中の章が扉口になる](docs/images/graph-gothic.png) | ![円屋根を載せた広いバロックの建物。レシピは壁龕の彫像に、レシピをまとめたメモは扉口になる](docs/images/graph-baroque.png) |
-
-## テーマ
-
-| `mont-saint-michel` | `edinburgh` | `venice` |
-| --- | --- | --- |
-| ![湾の向こうに見える夕暮れのモン・サン＝ミシェル](docs/images/home-mont-saint-michel.png) | ![夕方の町の上、岩山に建つエディンバラ城](docs/images/home-edinburgh.png) | ![サルーテ聖堂の円屋根が見えるベネチアの大運河](docs/images/home-venice.png) |
-
-Home と Graph では `t`、どの画面でも `Ctrl+T` を押すと、次のテーマに切り替わります。
-選んだテーマは Vault に保存されます。
-`--theme` を付けると、その起動のあいだだけテーマを指定できます。
 
 ## インストール
 
