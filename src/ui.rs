@@ -715,6 +715,17 @@ mod tests {
                 }
             }
         }
+        // Going into the first building, a frame at each stage of it.
+        app.selected = town.buildings[0].hub;
+        app.anim.prev_selected = app.selected;
+        app.in_building = true;
+        for step in [1, 3, 5, 7, 9] {
+            let ago = std::time::Duration::from_millis(crate::ENTER_MS * step / 10);
+            app.anim.enter_at = std::time::Instant::now().checked_sub(ago);
+            let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
+            terminal.draw(|frame| draw(frame, &app)).unwrap();
+            dump(&terminal, &format!("TownEnter{step}-160x40"));
+        }
     }
 
     #[test]

@@ -61,6 +61,8 @@ pub(crate) struct Anim {
     pub select_at: Option<Instant>,
     pub prev_selected: usize,
     pub saved_at: Option<Instant>,
+    /// When the Graph screen last went into a building from the town plan.
+    pub enter_at: Option<Instant>,
     /// Recently typed characters `(row, col, when)`; they glow while the ink dries.
     pub ink: Vec<(usize, usize, Instant)>,
 }
@@ -70,6 +72,7 @@ pub(crate) const OVERLAY_MS: u64 = 220;
 pub(crate) const MODE_MS: u64 = 260;
 pub(crate) const SELECT_MS: u64 = 520;
 pub(crate) const SAVE_MS: u64 = 900;
+pub(crate) const ENTER_MS: u64 = 640;
 pub(crate) const INK_MS: u64 = 700;
 pub(crate) const AUTOSAVE_MS: u64 = 650;
 
@@ -183,6 +186,7 @@ impl App {
                 select_at: None,
                 prev_selected: 0,
                 saved_at: None,
+                enter_at: None,
                 ink: Vec::new(),
             },
             status,

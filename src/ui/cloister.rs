@@ -30,9 +30,12 @@ use super::{
     plan, spaced, truncate,
 };
 use crate::{
-    App, SELECT_MS,
+    App, ENTER_MS, SELECT_MS,
     graph::{self, Town},
-    theme::{GOLD, GRANITE, IVORY, MORTAR, NAVE, SEA, SHADOW, SLATE, TAWNY, ease_out_cubic, mix},
+    theme::{
+        GOLD, GRANITE, IVORY, MORTAR, NAVE, SEA, SHADOW, SLATE, TAWNY, ease_in_out, ease_out_cubic,
+        mix,
+    },
     vault::Note,
 };
 
@@ -79,7 +82,29 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
     } else {
         1.0
     };
-    if app.in_building {
+    // Going in, the camera first closes in on the chosen building on the
+    // plan, its miniature growing to the size of its front while the town
+    // sinks into the dark; then the front itself comes up out of the dark.
+    let entering = if app.in_building {
+        app.progress(app.anim.enter_at, ENTER_MS)
+    } else {
+        1.0
+    };
+    let front_at = {
+        let width = town.buildings[chosen]
+            .width
+            .min(i32::from(inner.width) - 4)
+            .max(1);
+        let left = (i32::from(inner.width) - width) / 2;
+        Rect::new(
+            inner.x + left as u16,
+            inner.y + 1,
+            width as u16,
+            inner.height.saturating_sub(3).max(1),
+        )
+    };
+    let gold = mix(mix(GRANITE, IVORY, 0.8), GOLD, glide);
+    if app.in_building && entering >= CLOSING {
         let mut cut = vec![
             Span::styled("G R A P H", Style::new().fg(mix(GRANITE, NAVE, 0.2))),
             Span::styled("  ›  ", Style::new().fg(MORTAR)),
@@ -93,6 +118,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
         }
         front.title(frame.buffer_mut(), field, cut);
         draw_building(frame, inner, app, scene, &town, glide);
+        if entering < 1.0 {
+            let t = (entering - CLOSING) / (1.0 - CLOSING);
+            sink(frame.buffer_mut(), inner, 1.0 - ease_out_cubic(t));
+            let fading = mix(gold, NAVE, ease_out_cubic(t));
+            let building = &town.buildings[chosen];
+            plan::approach(frame, inner, building, (front_at, front_at), 1.0, fading);
+        }
         if field.width >= 50 {
             front.foot(
                 frame.buffer_mut(),
@@ -105,7 +137,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
         let from = (moving && app.anim.prev_selected < notes)
             .then(|| town.places[app.anim.prev_selected].building)
             .filter(|&from| from != chosen);
-        plan::draw(frame, inner, &town, &names, chosen, from, glide);
+        let spot = plan::draw(frame, inner, &town, &names, chosen, from, glide);
+        if app.in_building {
+            let t = ease_in_out(entering / CLOSING);
+            sink(frame.buffer_mut(), inner, 0.9 * t);
+            let building = &town.buildings[chosen];
+            plan::approach(frame, inner, building, (spot, front_at), t, gold);
+        }
         if field.width >= 50 {
             front.foot(frame.buffer_mut(), field, plan_legend(&town, field.width));
         }
@@ -120,6 +158,20 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
         }
     }
     storeys
+}
+
+/// The share of going into a building spent closing in on it on the plan.
+const CLOSING: f32 = 0.55;
+
+/// Sinks everything drawn in `area` toward the dark of the ground by `by`.
+fn sink(buf: &mut ratatui::buffer::Buffer, area: Rect, by: f32) {
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let cell = &mut buf[(x, y)];
+            let fg = cell.fg;
+            cell.set_fg(mix(fg, NAVE, by));
+        }
+    }
 }
 
 /// What each building is called: a building after its hub, an annex after

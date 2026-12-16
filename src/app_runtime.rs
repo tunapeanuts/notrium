@@ -8,7 +8,8 @@ use std::{
 use crossterm::event::{self, Event, KeyEventKind};
 
 use crate::{
-    AUTOSAVE_MS, App, MODE_MS, Mode, OVERLAY_MS, SAVE_MS, SCREEN_MS, SELECT_MS, Screen, ui,
+    AUTOSAVE_MS, App, ENTER_MS, MODE_MS, Mode, OVERLAY_MS, SAVE_MS, SCREEN_MS, SELECT_MS, Screen,
+    ui,
 };
 
 impl App {
@@ -37,7 +38,8 @@ impl App {
                 || self.progress(anim.overlay_at, OVERLAY_MS) < 1.0
                 || self.progress(anim.mode_at, MODE_MS) < 1.0
                 || self.progress(anim.select_at, SELECT_MS) < 1.0
-                || self.progress(anim.saved_at, SAVE_MS) < 1.0)
+                || self.progress(anim.saved_at, SAVE_MS) < 1.0
+                || self.progress(anim.enter_at, ENTER_MS) < 1.0)
     }
 
     fn frame_interval(&self) -> Duration {

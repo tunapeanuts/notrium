@@ -20,6 +20,7 @@ impl App {
         let had_overlay = self.overlay.is_some();
         let mode = self.editor.mode;
         let selected = self.selected;
+        let inside = self.in_building;
         let typing = screen == Screen::Scriptorium
             && !had_overlay
             && mode == Mode::Insert
@@ -47,6 +48,9 @@ impl App {
         if self.selected != selected {
             self.anim.prev_selected = selected;
             self.anim.select_at = Some(now);
+        }
+        if self.in_building && !inside {
+            self.anim.enter_at = Some(now);
         }
         self.anim
             .ink

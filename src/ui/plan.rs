@@ -23,10 +23,105 @@ use crate::{
 
 /// Cells and rows between the town and its wall.
 const WALL: (i32, i32) = (3, 1);
+/// When the town is drawn smaller to fit the screen, the cells kept beside
+/// a building, and the rows above and below it: room for its miniature and
+/// its name.
+const MARGIN: (i32, i32, i32) = (6, 3, 2);
+/// The smallest the town is drawn, as a share of its full size. A town too
+/// large for the screen even then is followed by the camera instead.
+const FLOOR: f64 = 0.2;
 
-/// Draws the plan in `inner`, the camera on the chosen building or figure,
-/// gliding over from `from` while `glide` runs to 1, and the chosen one
-/// gilding as it does.
+/// How the town lies on the screen: where each building and figure stands,
+/// the corners of the wall, and the share of its full size it is drawn at.
+struct Laid {
+    at: Vec<(i32, i32)>,
+    first: (i32, i32),
+    last: (i32, i32),
+    scale: f64,
+}
+
+/// Lays the town out at full size if it fits in `view`, or else drawn
+/// closer together, each way by as little as lets it fit.
+fn lay(town: &Town, view: (i32, i32)) -> Laid {
+    let ((left, top), (right, bottom)) = town.bounds;
+    let full = (right - left + 1 + 2 * WALL.0, bottom - top + 1 + 2 * WALL.1);
+    if full.0 <= view.0 && full.1 <= view.1 {
+        return Laid {
+            at: town.buildings.iter().map(|b| b.at).collect(),
+            first: (left - WALL.0, top - WALL.1),
+            last: (right + WALL.0, bottom + WALL.1),
+            scale: 1.0,
+        };
+    }
+    let origin = town
+        .buildings
+        .iter()
+        .fold((i32::MAX, i32::MAX), |(x, y), b| {
+            (x.min(b.at.0), y.min(b.at.1))
+        });
+    let squeeze = |from: i32, by: f64| (f64::from(from) * by).round() as i32;
+    // The first and last cell the town covers one way when drawn at `by`
+    // of its size: buildings with room for their names, figures for
+    // themselves.
+    let reach = |by: f64, across: bool| {
+        town.buildings
+            .iter()
+            .fold((i32::MAX, i32::MIN), |(low, high), b| {
+                let figure = b.style.is_none();
+                let (at, before, after) = match (across, figure) {
+                    (true, false) => (b.at.0 - origin.0, MARGIN.0, MARGIN.0),
+                    (true, true) => (b.at.0 - origin.0, 1, 1),
+                    (false, false) => (b.at.1 - origin.1, MARGIN.1, MARGIN.2),
+                    (false, true) => (b.at.1 - origin.1, 1, 0),
+                };
+                let at = squeeze(at, by);
+                (low.min(at - before), high.max(at + after))
+            })
+    };
+    let fit = |across: bool, room: i32| {
+        let fits = |by: f64| {
+            let (low, high) = reach(by, across);
+            high - low < room
+        };
+        let (mut low, mut high) = (FLOOR, 1.0);
+        if fits(high) {
+            return high;
+        }
+        for _ in 0..20 {
+            let mid = (low + high) / 2.0;
+            if fits(mid) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        low
+    };
+    let across = fit(true, view.0 - 2 * WALL.0);
+    let down = fit(false, view.1 - 2 * WALL.1);
+    let (x, y) = (reach(across, true), reach(down, false));
+    Laid {
+        at: town
+            .buildings
+            .iter()
+            .map(|b| {
+                (
+                    origin.0 + squeeze(b.at.0 - origin.0, across),
+                    origin.1 + squeeze(b.at.1 - origin.1, down),
+                )
+            })
+            .collect(),
+        first: (origin.0 + x.0 - WALL.0, origin.1 + y.0 - WALL.1),
+        last: (origin.0 + x.1 + WALL.0, origin.1 + y.1 + WALL.1),
+        scale: across.min(down),
+    }
+}
+
+/// Draws the plan in `inner`: the whole town if it fits there, drawn
+/// smaller as it must, or else the camera on the chosen building or
+/// figure, gliding over from `from` while `glide` runs to 1. The chosen
+/// one gilds as it does. Returns where the chosen one's miniature stands
+/// on the screen.
 pub fn draw(
     frame: &mut Frame,
     inner: Rect,
@@ -35,14 +130,17 @@ pub fn draw(
     chosen: usize,
     from: Option<usize>,
     glide: f32,
-) {
+) -> Rect {
     let gilding = glide;
-    let ((left, top), (right, bottom)) = town.bounds;
-    let first = (left - WALL.0, top - WALL.1);
-    let last = (right + WALL.0, bottom + WALL.1);
     let view = (i32::from(inner.width), i32::from(inner.height));
+    let Laid {
+        at,
+        first,
+        last,
+        scale,
+    } = lay(town, view);
     let camera = |index: usize| -> (f64, f64) {
-        let (x, y) = town.buildings[index].at;
+        let (x, y) = at[index];
         let axis = |first: i32, last: i32, view: i32, centre: i32| {
             let size = last - first + 1;
             if size <= view {
@@ -73,6 +171,86 @@ pub fn draw(
         ((0..view.0).contains(&x) && (0..view.1).contains(&y))
             .then(|| (inner.x + x as u16, inner.y + y as u16))
     };
+    // The smaller the town is drawn, the smaller the miniatures, the
+    // figures down to a cell each, and the shorter the names.
+    let largest = match scale {
+        s if s >= 0.75 => 3,
+        s if s >= 0.55 => 2,
+        s if s >= 0.35 => 1,
+        _ => 0,
+    };
+    let small = (scale < 0.7).then_some(scale < 0.4);
+    let room = if scale < 1.0 {
+        ((f64::from(graph::PLOT.0) * scale) as i32 - 2).clamp(6, 2 * MARGIN.0)
+    } else {
+        NAME - 1
+    };
+
+    // Where each miniature stands, in dots on the screen, and what it is.
+    let arts: Vec<(&[&str], i32, i32)> = town
+        .buildings
+        .iter()
+        .zip(&at)
+        .map(|(building, &(x, y))| {
+            let (x, y) = (x + offset.0, y + offset.1);
+            let art = if building.style.is_none() {
+                figure_art(building, small)
+            } else {
+                icon(building, largest)
+            };
+            let left = if building.style.is_none() {
+                2 * x + 1 - art[0].len() as i32 / 2 - i32::from(small.is_none())
+            } else {
+                2 * x + 1 - art[0].len() as i32 / 2
+            };
+            (art, left, 4 * (y + 1) - art.len() as i32)
+        })
+        .collect();
+    let cells_of = |&(art, left, top): &(&[&str], i32, i32)| {
+        let (x0, y0) = (left.div_euclid(2), top.div_euclid(4));
+        let x1 = (left + art[0].len() as i32 - 1).div_euclid(2);
+        let y1 = (top + art.len() as i32 - 1).div_euclid(4);
+        (x0, y0, x1, y1)
+    };
+
+    // The names: the chosen one's first, then those its roads reach, then
+    // the largest buildings', each where it does not run into a miniature
+    // or a name already set.
+    let mut taken: HashSet<(i32, i32)> = HashSet::new();
+    for (building, art) in town.buildings.iter().zip(&arts) {
+        if building.style.is_some() {
+            let (x0, y0, x1, y1) = cells_of(art);
+            taken.extend((y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x, y))));
+        }
+    }
+    let mut order: Vec<usize> = (0..town.buildings.len())
+        .filter(|&index| index == chosen || town.buildings[index].style.is_some())
+        .collect();
+    order.sort_by_key(|&index| (index != chosen, !near.contains(&index), index));
+    let mut labels = Vec::new();
+    for index in order {
+        let figure = town.buildings[index].style.is_none();
+        let text = truncate(
+            &names[index],
+            if figure || index == chosen {
+                24
+            } else {
+                room as usize
+            },
+        );
+        let width = text.width() as i32;
+        let (x, y) = (
+            at[index].0 + offset.0 - width / 2,
+            at[index].1 + 1 + offset.1,
+        );
+        let fits = x >= 0 && x + width <= view.0 && (0..view.1).contains(&y);
+        let clear = (x - 1..=x + width).all(|x| !taken.contains(&(x, y)));
+        if index == chosen || fits && clear {
+            let x = x.clamp(0, (view.0 - width).max(0));
+            taken.extend((x - 1..=x + width).map(|x| (x, y)));
+            labels.push((index, x, y, text));
+        }
+    }
 
     // The wall round the town, with a gate in the middle of each side.
     let buf = frame.buffer_mut();
@@ -108,15 +286,6 @@ pub fn draw(
     // The footpaths between buildings whose notes link, from door to door,
     // passing behind the buildings and their names; those from the chosen
     // building last, so they lie on top.
-    let mut covered = HashSet::new();
-    for building in town.buildings.iter().filter(|b| b.style.is_some()) {
-        let (x0, y0, x1, y1) = graph::footprint(building);
-        for y in y0..y1 {
-            for x in x0 + 1..x1 {
-                covered.insert((x + offset.0, y + offset.1));
-            }
-        }
-    }
     let mut paths = Braille::new(inner);
     let quiet = mix(MORTAR, GRANITE, 0.3);
     let lit = mix(mix(SAND, TAWNY, 0.4), IVORY, 0.2);
@@ -128,41 +297,26 @@ pub fn draw(
         } else {
             quiet
         };
-        let dot = |(x, y): (i32, i32)| (2 * (x + offset.0) + 1, 4 * (y + offset.1) + 1);
-        let (a, b) = (
-            dot(graph::door(&town.buildings[road.a])),
-            dot(graph::door(&town.buildings[road.b])),
-        );
-        footpath(&mut paths, a, b, color, &covered);
+        let door = |index: usize| {
+            let (x, y) = at[index];
+            (2 * (x + offset.0) + 1, 4 * (y + 2 + offset.1) + 1)
+        };
+        footpath(&mut paths, door(road.a), door(road.b), color, &taken);
     }
     paths.render(buf);
 
     // The buildings, and the figures between them.
     let mut canvas = Braille::new(inner);
-    for (index, building) in town.buildings.iter().enumerate() {
-        let figure = building.style.is_none();
+    for (index, (building, &(art, left, top))) in town.buildings.iter().zip(&arts).enumerate() {
         let color = if index == chosen {
             mix(mix(GRANITE, IVORY, 0.8), GOLD, gilding)
         } else if near.contains(&index) {
             mix(GRANITE, IVORY, 0.75)
-        } else if figure {
+        } else if building.style.is_none() {
             mix(GRANITE, NAVE, 0.4)
         } else {
             mix(GRANITE, IVORY, 0.3)
         };
-        let art = if figure {
-            figure_art(building)
-        } else {
-            icon(building)
-        };
-        let (x, y) = building.at;
-        let (x, y) = (x + offset.0, y + offset.1);
-        let left = if figure {
-            2 * (x - 1)
-        } else {
-            2 * x + 1 - art[0].len() as i32 / 2
-        };
-        let top = 4 * (y + 1) - art.len() as i32;
         for (dy, row) in art.iter().enumerate() {
             for (dx, dot) in row.bytes().enumerate() {
                 if dot == b'#' {
@@ -173,13 +327,9 @@ pub fn draw(
     }
     canvas.render(frame.buffer_mut());
 
-    // Each building's name beneath it, and the chosen figure's.
+    // The names, set over whatever figures stand behind them.
     let buf = frame.buffer_mut();
-    for (index, building) in town.buildings.iter().enumerate() {
-        let figure = building.style.is_none();
-        if figure && index != chosen {
-            continue;
-        }
+    for (index, x, y, text) in labels {
         let style = if index == chosen {
             Style::new().fg(GOLD).bold()
         } else if near.contains(&index) {
@@ -187,19 +337,7 @@ pub fn draw(
         } else {
             Style::new().fg(mix(GRANITE, NAVE, 0.1))
         };
-        let room = if figure { 24 } else { NAME - 1 };
-        let text = truncate(&names[index], room as usize);
-        let width = text.width() as i32;
-        let (x, y) = building.at;
-        let x = x - width / 2 + offset.0;
-        let y = y + 1 + offset.1;
-        // A name cut off by the edge is left out rather than pushed onto
-        // its neighbours, except the chosen one's.
-        let fits = x >= 0 && x + width <= view.0;
-        if (0..view.1).contains(&y) && (fits || index == chosen) {
-            let x = x.clamp(0, (view.0 - width).max(0));
-            buf.set_string(inner.x + x as u16, inner.y + y as u16, text, style);
-        }
+        buf.set_string(inner.x + x as u16, inner.y + y as u16, text, style);
     }
 
     // Where more of the town lies beyond the edges, a mark at each.
@@ -227,6 +365,86 @@ pub fn draw(
             buf[(x, y)].set_symbol(symbol).set_style(mark);
         }
     }
+
+    // Where the chosen miniature stands, clipped to the plan.
+    let (x0, y0, x1, y1) = cells_of(&arts[chosen]);
+    let (x0, y0) = (x0.clamp(0, view.0 - 1), y0.clamp(0, view.1 - 1));
+    let (x1, y1) = (x1.clamp(x0, view.0 - 1), y1.clamp(y0, view.1 - 1));
+    Rect::new(
+        inner.x + x0 as u16,
+        inner.y + y0 as u16,
+        (x1 - x0 + 1) as u16,
+        (y1 - y0 + 1) as u16,
+    )
+}
+
+/// The chosen building's miniature grown from `from`, where it stands on
+/// the plan, toward `to`, the cells its front fills close up: `t` of the
+/// way there, drawn in fine lines however large it grows.
+pub fn approach(
+    frame: &mut Frame,
+    inner: Rect,
+    building: &Building,
+    (from, to): (Rect, Rect),
+    t: f32,
+    color: ratatui::style::Color,
+) {
+    let art = icon(building, 3);
+    let (w, h) = (art[0].len() as f64, art.len() as f64);
+    let t = f64::from(t.clamp(0.0, 1.0));
+    let lerp = |a: f64, b: f64| a + (b - a) * t;
+    // Each box's breadth and its middle and foot, in dots within `inner`.
+    let measure = |rect: Rect| {
+        let left = 2.0 * f64::from(rect.x.saturating_sub(inner.x));
+        let width = 2.0 * f64::from(rect.width);
+        let foot = 4.0 * f64::from(rect.bottom().saturating_sub(inner.y));
+        (
+            width,
+            4.0 * f64::from(rect.height),
+            left + width / 2.0,
+            foot,
+        )
+    };
+    let (w0, _, x0, y0) = measure(from);
+    let (w1, h1, x1, y1) = measure(to);
+    let (start, end) = (w0 / w, (w1 / w).min(h1 / h));
+    let scale = start * (end / start).powf(t);
+    let (middle, foot) = (lerp(x0, x1), lerp(y0, y1));
+    let place = |x: usize, y: usize| {
+        (
+            (middle + (x as f64 + 0.5 - w / 2.0) * scale).round() as i32,
+            (foot - (h - y as f64 - 0.5) * scale).round() as i32,
+        )
+    };
+    let lit = |x: isize, y: isize| {
+        y >= 0
+            && x >= 0
+            && art
+                .get(y as usize)
+                .is_some_and(|row| row.as_bytes().get(x as usize) == Some(&b'#'))
+    };
+    let mut canvas = Braille::new(inner);
+    for (y, row) in art.iter().enumerate() {
+        for (x, _) in row.bytes().enumerate().filter(|&(_, dot)| dot == b'#') {
+            let (sx, sy) = (x as isize, y as isize);
+            let mut alone = true;
+            // To the right and below, and across a corner only where no
+            // dot beside already turns it.
+            for (dx, dy) in [(1, 0), (0, 1), (1, 1), (-1, 1)] {
+                let corner = dx != 0 && dy != 0;
+                if lit(sx + dx, sy + dy) && !(corner && (lit(sx + dx, sy) || lit(sx, sy + dy))) {
+                    let (nx, ny) = ((sx + dx) as usize, (sy + dy) as usize);
+                    canvas.line(place(x, y), place(nx, ny), color);
+                    alone = false;
+                }
+            }
+            if alone {
+                let (px, py) = place(x, y);
+                canvas.dot(px, py, color);
+            }
+        }
+    }
+    canvas.render(frame.buffer_mut());
 }
 
 /// A footpath of every other dot from dot `a` to dot `b`, leaving out the
@@ -263,14 +481,35 @@ fn footpath(
 }
 
 /// The figure a note with no links is drawn as: townsfolk mostly, and the
-/// trees and furniture of a street, the same for the same note each time.
-fn figure_art(building: &Building) -> &'static [&'static str] {
-    const STREET: [&[&str]; 17] = [
-        PERSON, PERSON, PERSON, PERSON, WALKER, WALKER, WALKER, TREE, TREE, TREE, CYPRESS, LAMP,
-        STALL, BENCH, WELL, FOUNTAIN, FLAG,
+/// trees and furniture of a street, the same for the same note each time:
+/// a cell's worth of it if `small`, and but a stroke if very small.
+fn figure_art(building: &Building, small: Option<bool>) -> &'static [&'static str] {
+    const STREET: [(&[&str], &[&str]); 17] = [
+        (PERSON, &["#.", "##", "#.", "#."]),
+        (PERSON, &[".#", "##", ".#", ".#"]),
+        (PERSON, &["#.", "##", "#.", "#."]),
+        (PERSON, &[".#", "##", ".#", "#."]),
+        (WALKER, &[".#", "##", "#.", "#."]),
+        (WALKER, &["#.", "##", ".#", ".#"]),
+        (WALKER, &[".#", "##", "#.", "#."]),
+        (TREE, &["##", "##", "##", ".#"]),
+        (TREE, &["##", "##", "##", "#."]),
+        (TREE, &["##", "##", "##", ".#"]),
+        (CYPRESS, &[".#", "##", "##", ".#"]),
+        (LAMP, &["##", ".#", ".#", "##"]),
+        (STALL, &["##", "##", "##", "#."]),
+        (BENCH, &["..", "##", "..", "##"]),
+        (WELL, &["##", "..", "##", "##"]),
+        (FOUNTAIN, &["#.", "##", "##", "##"]),
+        (FLAG, &["##", "#.", "#.", "#."]),
     ];
     let mixed = (building.hub as u64 ^ 0x5eed).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40;
-    STREET[mixed as usize % STREET.len()]
+    let (full, cell) = STREET[mixed as usize % STREET.len()];
+    match small {
+        None => full,
+        Some(false) => cell,
+        Some(true) => &["#", "#"],
+    }
 }
 
 // The figures, in Braille dots: two cells across, two rows down.
@@ -306,8 +545,8 @@ const CYPRESS: &[&str] = &[
 ];
 
 /// The miniature a building is drawn as on the plan, by its style and how
-/// many notes it holds.
-fn icon(building: &Building) -> &'static [&'static str] {
+/// many notes it holds, no larger than the `largest` of the four sizes.
+fn icon(building: &Building, largest: usize) -> &'static [&'static str] {
     let notes = building.notes.len();
     let Some(manner) = building.style else {
         return PERSON;
@@ -320,7 +559,8 @@ fn icon(building: &Building) -> &'static [&'static str] {
         3..=7 => 1,
         8..=16 => 2,
         _ => 3,
-    };
+    }
+    .min(largest);
     match (manner, tier) {
         (Manner::Gothic, 0) => GOTHIC0,
         (Manner::Gothic, 1) => GOTHIC1,
