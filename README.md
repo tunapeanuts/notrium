@@ -32,9 +32,9 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 
 ## Themes
 
-| `stone` | `edinburgh` | `venice` |
+| `mont-saint-michel` | `edinburgh` | `venice` |
 | --- | --- | --- |
-| ![Mont-Saint-Michel at dusk across the bay](docs/images/home-stone.png) | ![Edinburgh Castle on its crag above the evening town](docs/images/home-edinburgh.png) | ![The Grand Canal in Venice with the dome of the Salute](docs/images/home-venice.png) |
+| ![Mont-Saint-Michel at dusk across the bay](docs/images/home-mont-saint-michel.png) | ![Edinburgh Castle on its crag above the evening town](docs/images/home-edinburgh.png) | ![The Grand Canal in Venice with the dome of the Salute](docs/images/home-venice.png) |
 
 Press `t` on the Home and Graph screens, or `Ctrl+T` anywhere, to move to the next theme.
 The choice is saved in the vault, and `--theme` sets one for a single session.
@@ -46,7 +46,7 @@ The scenes are drawn partly in Braille dots, so the terminal font should include
 notrium works in a terminal of 43 × 14 cells or more, and shows the full scenes from 60 × 20.
 
 ```bash
-cargo install --git https://github.com/tunapeanuts/notrium
+cargo install --locked --git https://github.com/tunapeanuts/notrium
 ```
 
 To build from a checkout instead:
@@ -54,14 +54,16 @@ To build from a checkout instead:
 ```bash
 git clone https://github.com/tunapeanuts/notrium
 cd notrium
-cargo build --release    # the binary is target/release/notrium
+cargo install --locked --path .
 ```
+
+Either way, `cargo install` builds an optimised binary into `~/.cargo/bin`, which should be on your `PATH`.
 
 ## Usage
 
 ```bash
 notrium ~/notes                   # open a folder of notes; it is created if missing
-notrium ~/notes --theme venice    # start in a theme: stone, edinburgh or venice
+notrium ~/notes --theme venice    # start in a theme: mont-saint-michel, edinburgh or venice
 notrium ~/notes --no-motion       # no animation
 ```
 

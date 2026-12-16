@@ -53,7 +53,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
         let free = area.height - height;
         let horizon = free * 11 / 20;
         match app.view.theme {
-            ThemeId::Stone => bay::panorama(frame, area, horizon, app.view.anim.clock),
+            ThemeId::MontSaintMichel => bay::panorama(frame, area, horizon, app.view.anim.clock),
             ThemeId::Edinburgh => edinburgh::panorama(frame, area, horizon, app.view.anim.clock),
             ThemeId::Venice => venice::panorama(frame, area, horizon, app.view.anim.clock),
         }

@@ -45,9 +45,9 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 
 ## テーマ
 
-| `stone` | `edinburgh` | `venice` |
+| `mont-saint-michel` | `edinburgh` | `venice` |
 | --- | --- | --- |
-| ![湾の向こうに見える夕暮れのモン・サン＝ミシェル](docs/images/home-stone.png) | ![夕方の町の上、岩山に建つエディンバラ城](docs/images/home-edinburgh.png) | ![サルーテ聖堂の円屋根が見えるベネチアの大運河](docs/images/home-venice.png) |
+| ![湾の向こうに見える夕暮れのモン・サン＝ミシェル](docs/images/home-mont-saint-michel.png) | ![夕方の町の上、岩山に建つエディンバラ城](docs/images/home-edinburgh.png) | ![サルーテ聖堂の円屋根が見えるベネチアの大運河](docs/images/home-venice.png) |
 
 Home と Graph では `t`、どの画面でも `Ctrl+T` を押すと、次のテーマに切り替わります。
 選んだテーマは Vault に保存されます。
@@ -60,7 +60,7 @@ Rust 1.88 以降と、24 ビットカラーに対応したターミナルが必�
 ターミナルの大きさは 43 × 14 文字以上で動き、60 × 20 文字以上で風景が全体に描かれます。
 
 ```bash
-cargo install --git https://github.com/tunapeanuts/notrium
+cargo install --locked --git https://github.com/tunapeanuts/notrium
 ```
 
 手元でビルドする場合は次のとおりです。
@@ -68,14 +68,17 @@ cargo install --git https://github.com/tunapeanuts/notrium
 ```bash
 git clone https://github.com/tunapeanuts/notrium
 cd notrium
-cargo build --release    # 実行ファイルは target/release/notrium
+cargo install --locked --path .
 ```
+
+どちらの方法でも、最適化した実行ファイルが `~/.cargo/bin` に入ります。
+このフォルダを `PATH` に含めておいてください。
 
 ## 使い方
 
 ```bash
 notrium ~/notes                   # メモのフォルダを開く。なければ作る
-notrium ~/notes --theme venice    # テーマを指定して起動する（stone、edinburgh、venice）
+notrium ~/notes --theme venice    # テーマを指定して起動する（mont-saint-michel、edinburgh、venice）
 notrium ~/notes --no-motion       # 動きを止める
 ```
 

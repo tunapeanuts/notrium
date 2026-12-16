@@ -100,7 +100,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) -> usize {
     };
     frame.render_widget(Block::new().style(Style::new().bg(NAVE)), nave);
     match app.view.theme {
-        ThemeId::Stone => bay::draw(frame, nave, app.view.anim.clock),
+        ThemeId::MontSaintMichel => bay::draw(frame, nave, app.view.anim.clock),
         ThemeId::Edinburgh => edinburgh::draw(frame, nave, app.view.anim.clock),
         ThemeId::Venice => venice::draw(frame, nave, app.view.anim.clock),
     }

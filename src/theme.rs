@@ -14,8 +14,10 @@ use ratatui::{buffer::Buffer, layout::Rect, style::Color};
 /// Visual identity. More themes can supply their own palette and backdrop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeId {
+    /// Mont-Saint-Michel across its bay: dark granite, slate roofs and the
+    /// grey-green water over the sand.
     #[default]
-    Stone,
+    MontSaintMichel,
     /// Edinburgh at the end of a summer evening: honey sandstone, the black
     /// crag under the castle, slate roofs and the blue of the saltire.
     Edinburgh,
@@ -27,7 +29,7 @@ pub enum ThemeId {
 impl ThemeId {
     pub fn name(self) -> &'static str {
         match self {
-            Self::Stone => "stone",
+            Self::MontSaintMichel => "mont-saint-michel",
             Self::Edinburgh => "edinburgh",
             Self::Venice => "venice",
         }
@@ -35,7 +37,8 @@ impl ThemeId {
 
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "stone" => Some(Self::Stone),
+            // "stone" is what the theme was called before it was named for its place.
+            "mont-saint-michel" | "stone" => Some(Self::MontSaintMichel),
             "edinburgh" => Some(Self::Edinburgh),
             "venice" => Some(Self::Venice),
             _ => None,
@@ -44,9 +47,9 @@ impl ThemeId {
 
     pub fn next(self) -> Self {
         match self {
-            Self::Stone => Self::Edinburgh,
+            Self::MontSaintMichel => Self::Edinburgh,
             Self::Edinburgh => Self::Venice,
-            Self::Venice => Self::Stone,
+            Self::Venice => Self::MontSaintMichel,
         }
     }
 
@@ -69,7 +72,7 @@ impl ThemeId {
     pub fn colorize(self, buffer: &mut Buffer, area: Rect) {
         let painted = PAINTED.with_borrow_mut(std::mem::take);
         let palette = match self {
-            Self::Stone => return,
+            Self::MontSaintMichel => return,
             Self::Edinburgh => &EDINBURGH,
             Self::Venice => &VENICE,
         };
@@ -249,23 +252,24 @@ mod tests {
         assert_eq!(ThemeId::load(&path), ThemeId::Edinburgh);
         ThemeId::Venice.save(&path).unwrap();
         assert_eq!(ThemeId::load(&path), ThemeId::Venice);
-        // A vault left on the theme that was retired opens in stone.
+        // A vault left on the theme that was retired opens at Mont-Saint-Michel.
         std::fs::write(path.join(".notrium/theme"), "chapelle").unwrap();
-        assert_eq!(ThemeId::load(&path), ThemeId::Stone);
+        assert_eq!(ThemeId::load(&path), ThemeId::MontSaintMichel);
         std::fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
     fn switching_goes_through_every_theme_and_back() {
-        let mut theme = ThemeId::Stone;
+        let mut theme = ThemeId::MontSaintMichel;
         let mut seen = Vec::new();
         for _ in 0..3 {
             seen.push(theme.name());
             assert_eq!(ThemeId::parse(theme.name()), Some(theme));
             theme = theme.next();
         }
-        assert_eq!(theme, ThemeId::Stone);
-        assert_eq!(seen, ["stone", "edinburgh", "venice"]);
+        assert_eq!(theme, ThemeId::MontSaintMichel);
+        assert_eq!(seen, ["mont-saint-michel", "edinburgh", "venice"]);
+        assert_eq!(ThemeId::parse("stone"), Some(ThemeId::MontSaintMichel));
         let mut buffer = Buffer::empty(Rect::new(0, 0, 1, 1));
         buffer[(0, 0)].set_bg(SEA);
         ThemeId::Venice.colorize(&mut buffer, Rect::new(0, 0, 1, 1));

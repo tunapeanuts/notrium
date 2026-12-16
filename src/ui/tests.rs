@@ -7,14 +7,14 @@ use std::path::PathBuf;
 fn theme_switch_changes_palette_and_backdrop() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), false);
-    app.view.theme = crate::theme::ThemeId::Stone;
+    app.view.theme = crate::theme::ThemeId::MontSaintMichel;
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
     terminal.draw(|frame| draw(frame, &app)).unwrap();
-    let stone = terminal.backend().buffer().clone();
+    let mont = terminal.backend().buffer().clone();
     app.view.theme = crate::theme::ThemeId::Edinburgh;
     terminal.draw(|frame| draw(frame, &app)).unwrap();
     let edinburgh = terminal.backend().buffer().clone();
-    assert_ne!(stone, edinburgh);
+    assert_ne!(mont, edinburgh);
     assert_eq!(edinburgh[(0, 0)].bg, Color::Rgb(15, 17, 21));
     if std::env::var_os("NOTRIUM_SNAPSHOT").is_some() {
         println!("edinburgh 100x30\n{}", snapshot(&terminal));
@@ -30,7 +30,7 @@ fn theme_switch_changes_palette_and_backdrop() {
 fn every_theme_draws_at_every_size() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), false);
-    let mut theme = crate::theme::ThemeId::Stone;
+    let mut theme = crate::theme::ThemeId::MontSaintMichel;
     for _ in 0..3 {
         app.view.theme = theme;
         for (width, height) in [(24, 8), (43, 14), (60, 20), (100, 30), (240, 70)] {

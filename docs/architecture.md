@@ -50,7 +50,7 @@ NOTRIUM_BENCH_NOTES=10000 NOTRIUM_BENCH_LINKS=none cargo test --release --offlin
 
 ## テーマの追加
 
-テーマは `App` が選び、Vault 内の `.notrium/theme` に保存する。`stone` はモンサンミッシェルの海辺、`edinburgh` は夕暮れのエディンバラ城と町並み、`venice` は大運河とサルーテ聖堂を背景に使う。`edinburgh` と `venice` の Home の背景は半セルごとに最終色で描き、`theme::keep_painted` で記録したセルは色変換の対象から外す。最終的な Ratatui の描画バッファをテーマの色へ変換するため、色の切り替えで Markdown の組版や Graph の計算はやり直さない。`Ctrl+T` で順に切り替え、`--theme` で起動時だけ上書きできる。`venice` の両岸は、消失点から伸びる直線上に館の正面があるとみなし、画素ごとに奥行きと高さを直接求めて描く。Editor の淡い線画は `Braille::outline` で形の輪郭を打つ。
+テーマは `App` が選び、Vault 内の `.notrium/theme` に保存する。`mont-saint-michel` はモンサンミッシェルの海辺、`edinburgh` は夕暮れのエディンバラ城と町並み、`venice` は大運河とサルーテ聖堂を背景に使う。`edinburgh` と `venice` の Home の背景は半セルごとに最終色で描き、`theme::keep_painted` で記録したセルは色変換の対象から外す。最終的な Ratatui の描画バッファをテーマの色へ変換するため、色の切り替えで Markdown の組版や Graph の計算はやり直さない。`Ctrl+T` で順に切り替え、`--theme` で起動時だけ上書きできる。`venice` の両岸は、消失点から伸びる直線上に館の正面があるとみなし、画素ごとに奥行きと高さを直接求めて描く。Editor の淡い線画は `Braille::outline` で形の輪郭を打つ。
 
 配色を増やす場合は `src/theme.rs` にテーマ名と色の対応を追加する。背景の意匠を増やす場合は `src/ui/` に描画器を置き、Home と Editor から選択する。画面の配置は共通である。配置まで変わるテーマを作る際は、各所に分岐を増やすより画面描画器を分けるのがよい。現状は各描画器が石の色定数を使い、描画後に色を変換しているため、配色を完全に独立させるには描画器へ意味ごとの色を直接渡す設計に移す必要がある。
 

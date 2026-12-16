@@ -143,7 +143,7 @@ const DOME: [&str; 4] = [
 /// The theme's mark as one row of Braille cells.
 pub fn mark(theme: ThemeId) -> String {
     let rows = match theme {
-        ThemeId::Stone => MONT,
+        ThemeId::MontSaintMichel => MONT,
         ThemeId::Edinburgh => CASTLE,
         ThemeId::Venice => DOME,
     };
