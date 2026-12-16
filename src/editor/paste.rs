@@ -1,6 +1,6 @@
 //! Text pasted into the terminal, which arrives whole: it goes in as it
 //! was copied, with none of what typing does at Enter or Tab (no list
-//! markers carried on, no branches grown), and comes out with one undo.
+//! markers carried on), and comes out with one undo.
 
 use super::{Editor, Mode, byte_index, char_len};
 

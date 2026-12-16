@@ -1,6 +1,7 @@
 //! Application state and operations around a local vault.
 
 mod cache;
+pub(crate) mod files;
 mod input;
 mod runtime;
 mod state;

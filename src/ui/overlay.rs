@@ -403,7 +403,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
                 (":b  ^B", "back into this note's building in the Graph"),
                 ("↵", "lists and quotes carry on · twice ends the list"),
                 ("Tab ⇧Tab", "nest a list item · bring it back out"),
-                ("|-- Space", "start a tree · ↵ Tab ⇧Tab grow it"),
+                ("Tab", "Normal: the tree of folders and notes"),
                 (
                     "yc  yy  v…y",
                     "copy the code block · the line · the selection",

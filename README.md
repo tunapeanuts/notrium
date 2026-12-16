@@ -13,7 +13,7 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 ## Features
 
 - **Plain files.** Notes are `.md` files in nested folders. notrium reads them recursively and writes them back in place, saving about two-thirds of a second after you stop typing.
-- **Vim-style editing.** Normal, insert and visual modes with the common motions and operators, `:` commands and undo. Lists, numbered lists, tasks and quotes continue onto the next line as they do in VS Code, and `Tab` indents a list item. Type `|-- ` to start a tree drawn in box lines, as `tree` prints a folder: `Enter`, `Tab` and `Shift+Tab` add a branch and move it in and out, and every `├──`, `└──` and `│` is redrawn to fit. A tree begun outside a code block is fenced with its root, so it keeps its shape on GitHub and in Obsidian too. `:table 3x4` puts in an empty table of three columns and four rows.
+- **Vim-style editing.** Normal, insert and visual modes with the common motions and operators, `:` commands and undo. Lists, numbered lists, tasks and quotes continue onto the next line as they do in VS Code, and `Tab` indents a list item. In Normal mode, `Tab` opens the vault's folders and notes as a tree beside the page. `:table 3x4` puts in an empty table of three columns and four rows.
 - **A preview set like GitHub's.** Headings, lists, task lists, tables, alerts (`> [!NOTE]` and the rest), code blocks you can copy with one key, and TeX math laid out in terminal characters.
 - **Wiki links and a town-shaped graph.** `[[Note]]` links connect notes. In the Graph, each group of linked notes becomes a building, Baroque, Gothic or Romanesque by how its links are shaped, and notes without links stand in the streets as people and objects. Enter a building to see its notes as its doorway, windows, statues and columns, with their links and backlinks beside it.
 - **Search.** Fuzzy search on titles, and substring search through every note's text.
@@ -97,10 +97,11 @@ notrium has three screens, Home, Editor and Graph, shown as tabs along the top.
 | Where | Keys |
 | --- | --- |
 | Home | `j` `k` move, `h` `l` or `Tab` switch between folders and notes, `Enter` open, `n` new note, `/` search, `r` the last note you edited, `c` show the folder as a calendar, `g` Graph, `t` theme, `q` quit |
-| Editor, normal mode | `i` `a` `I` `A` `o` `O` start writing, `h` `j` `k` `l` `w` `b` `e` `0` `^` `$` `gg` `G` move, `x` `dd` `D` `C` `J` edit, `v` select, `u` undo, `yy` copy the line, `yc` copy a code block |
+| Editor, normal mode | `i` `a` `I` `A` `o` `O` start writing, `h` `j` `k` `l` `w` `b` `e` `0` `^` `$` `gg` `G` move, `x` `dd` `D` `C` `J` edit, `v` select, `u` undo, `yy` copy the line, `yc` copy a code block, `Tab` the tree of folders and notes |
 | Editor, any mode | `Esc` normal mode, `Ctrl+S` save, `Ctrl+P` preview, `Ctrl+O` Home, `Ctrl+G` Graph, `Ctrl+B` back to this note's building, `Ctrl+N` new note |
 | Editor commands | `:w` save, `:q` Home, `:wq` save and quit, `:delete` delete the note, `:graph` Graph, `:b` this note's building, `:table 3x4` an empty table, `:backup` Git backups |
 | Graph | `h` `j` `k` `l` or the arrows choose, `H` `J` `K` `L` buildings only, `Tab` next building, `Enter` go into a building or open a note, `Esc` back out |
+| Tree of notes | `j` `k` choose, `Enter` open a note or fold and unfold a folder, `h` `l` fold and unfold (`h` also goes up to the folder), `Tab` or `Esc` close |
 | Calendar | `h` `l` day, `j` `k` week, `[` `]` month, `T` today, `Enter` open or create the day's note, `c` back to the note list |
 
 On Home and Graph, `1`, `2` and `3` switch tabs, and `2` returns to the note you were writing with the cursor where you left it.

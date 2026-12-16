@@ -6,6 +6,7 @@ mod braille;
 mod cloister;
 mod edinburgh;
 mod facade;
+mod files;
 mod home;
 pub(crate) mod markdown;
 mod math;
@@ -423,9 +424,19 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
                 ("g", "graph"),
                 ("?", "help"),
             ],
+            (Screen::Scriptorium, true) if app.view.files.open => {
+                &[("j/k", "choose"), ("↵", "open"), ("Tab", "close")]
+            }
+            (Screen::Scriptorium, false) if app.view.files.open => &[
+                ("j/k", "choose"),
+                ("↵", "open a note · a folder"),
+                ("h/l", "fold · unfold"),
+                ("Tab", "close"),
+            ],
             (Screen::Scriptorium, true) => &[("i", "write"), (":q", "home"), ("?", "help")],
             (Screen::Scriptorium, false) => &[
                 ("i", "write"),
+                ("Tab", "files"),
                 ("^S", "save"),
                 ("^P", "preview"),
                 ("^G", "graph"),

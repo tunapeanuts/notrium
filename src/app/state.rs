@@ -90,6 +90,8 @@ pub(crate) struct ViewState {
     /// Whether the Graph screen shows the chosen note's building close up,
     /// rather than the plan of the whole town.
     pub in_building: bool,
+    /// The tree of folders and notes beside the page.
+    pub files: super::files::Files,
 }
 
 impl ViewState {
@@ -128,6 +130,7 @@ impl ViewState {
             view_rows: 12,
             graph_storeys: 3,
             in_building: false,
+            files: Default::default(),
         }
     }
 }

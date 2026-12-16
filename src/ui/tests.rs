@@ -39,6 +39,16 @@ fn every_theme_draws_at_every_size() {
                 let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
                 terminal.draw(|frame| draw(frame, &app)).unwrap();
             }
+            // The page with the tree of notes open beside it, and the preview.
+            app.view.screen = Screen::Scriptorium;
+            app.open_files();
+            for preview in [false, true] {
+                app.view.preview = preview;
+                let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                terminal.draw(|frame| draw(frame, &app)).unwrap();
+            }
+            app.view.files.open = false;
+            app.view.preview = false;
         }
         theme = theme.next();
     }

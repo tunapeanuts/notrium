@@ -16,8 +16,8 @@ use ratatui::{
 };
 
 use super::{
-    bay, chips, display_width, edinburgh, facade::Facade, live_mode_color, markdown, truncate,
-    venice,
+    bay, chips, display_width, edinburgh, facade::Facade, files, live_mode_color, markdown,
+    truncate, venice,
 };
 use crate::{
     App, INK_MS,
@@ -86,17 +86,31 @@ impl SourceCache {
 }
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) -> usize {
-    let show_preview = app.view.preview && area.width >= 76;
     let front = Facade::new(area);
+    // The tree of notes, when it is open, has a bay of its own on the left.
+    let (tree, bays) = if app.view.files.open {
+        let width = (front.bays.width / 4)
+            .clamp(22, 34)
+            .min(front.bays.width / 2);
+        let [tree, column, rest] = front.bays.layout(&Layout::horizontal([
+            Constraint::Length(width),
+            Constraint::Length(1),
+            Constraint::Fill(1),
+        ]));
+        (Some((tree, column.x)), rest)
+    } else {
+        (None, front.bays)
+    };
+    let show_preview = app.view.preview && bays.width >= 76;
     let (nave, column, preview) = if show_preview {
-        let [nave, column, preview] = front.bays.layout(&Layout::horizontal([
+        let [nave, column, preview] = bays.layout(&Layout::horizontal([
             Constraint::Fill(56),
             Constraint::Length(1),
             Constraint::Fill(44),
         ]));
         (nave, Some(column.x), Some(preview))
     } else {
-        (front.bays, None, None)
+        (bays, None, None)
     };
     frame.render_widget(Block::new().style(Style::new().bg(NAVE)), nave);
     match app.view.theme {
@@ -106,9 +120,20 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) -> usize {
     }
 
     // Cornice and plinth take on the colour of the current mode over the page.
-    let columns: Vec<u16> = column.into_iter().collect();
+    let columns: Vec<u16> = tree.map(|(_, x)| x).into_iter().chain(column).collect();
     let lit = mix(MORTAR, live_mode_color(app), 0.55);
     front.build(frame.buffer_mut(), &columns, Some((nave, lit)));
+    if let Some((tree, _)) = tree {
+        frame.render_widget(Block::new().style(Style::new().bg(NAVE)), tree);
+        let vault = app
+            .vault
+            .root
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        front.name(frame.buffer_mut(), tree, &vault);
+        files::draw(frame, front.inner(tree, 1), app);
+    }
     if let Some(preview) = preview {
         front.name(frame.buffer_mut(), preview, "Preview");
         draw_preview(frame, front.inner(preview, 2), app);
@@ -267,6 +292,7 @@ fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) -> usize 
     }
 
     if app.editor.mode != Mode::Command
+        && !app.view.files.open
         && app.editor.row >= app.editor.scroll
         && app.editor.row < app.editor.scroll + usize::from(text.height)
     {

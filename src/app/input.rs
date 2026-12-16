@@ -276,8 +276,15 @@ impl App {
                 _ => {}
             }
         }
+        if self.view.files.open {
+            return self.handle_files(key);
+        }
         if normal {
             match key.code {
+                KeyCode::Tab => {
+                    self.open_files();
+                    return Ok(());
+                }
                 KeyCode::Char('?') => {
                     self.view.overlay = Some(Overlay::Help);
                     return Ok(());
