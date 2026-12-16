@@ -27,6 +27,7 @@ pub enum EditorAction {
     TogglePreview,
     NewNote,
     DeleteNote,
+    Backup(String),
     /// Text for the clipboard, and what it is, for the status line.
     Copy {
         text: String,
@@ -357,6 +358,10 @@ impl Editor {
                     "preview" => Some(EditorAction::TogglePreview),
                     "new" => Some(EditorAction::NewNote),
                     "delete" | "rm" => Some(EditorAction::DeleteNote),
+                    "backup" => Some(EditorAction::Backup(String::new())),
+                    value if value.starts_with("backup ") => Some(EditorAction::Backup(
+                        value.trim_start_matches("backup ").to_owned(),
+                    )),
                     _ => None,
                 }
             }

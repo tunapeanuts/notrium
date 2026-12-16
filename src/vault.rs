@@ -224,6 +224,27 @@ impl Vault {
 
     /// Creates a note at the vault root and returns its index in `notes`.
     pub fn create_note(&mut self, title: &str) -> io::Result<usize> {
+        self.create_note_at(None, title)
+    }
+
+    /// Creates a note in an existing top-level collection.
+    pub fn create_note_in(&mut self, folder: &str, title: &str) -> io::Result<usize> {
+        let relative = Path::new(folder);
+        if relative.components().count() != 1
+            || !relative
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+            || fs::symlink_metadata(self.root.join(relative))?
+                .file_type()
+                .is_symlink()
+            || fs::canonicalize(self.root.join(relative))?.parent() != Some(self.root.as_path())
+        {
+            return Err(invalid_note_path());
+        }
+        self.create_note_at(Some(relative), title)
+    }
+
+    fn create_note_at(&mut self, folder: Option<&Path>, title: &str) -> io::Result<usize> {
         let base = safe_filename(title);
         let mut suffix = 1;
 
@@ -234,17 +255,21 @@ impl Vault {
                 format!("{base} {suffix}")
             };
             let filename = format!("{name}.md");
+            let relative =
+                folder.map_or_else(|| PathBuf::from(&filename), |folder| folder.join(&filename));
             let collision = self.notes.iter().any(|note| {
-                note.path
-                    .file_name()
-                    .is_some_and(|part| part.to_string_lossy().eq_ignore_ascii_case(&filename))
+                note.path.parent() == relative.parent()
+                    && note
+                        .path
+                        .file_name()
+                        .is_some_and(|part| part.to_string_lossy().eq_ignore_ascii_case(&filename))
             });
             if collision {
                 suffix += 1;
                 continue;
             }
 
-            let path = self.root.join(&filename);
+            let path = self.root.join(&relative);
             let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(file) => file,
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
@@ -262,7 +287,7 @@ impl Vault {
             let body_len = body.len();
             let cache = self.cached_body_bytes + body_len <= BODY_CACHE_BYTES;
             self.notes.push(Note {
-                path: PathBuf::from(filename),
+                path: relative,
                 title: name,
                 search_filter: (!cache).then(|| BodyFilter::from_text(&body)),
                 words: word_count(&body),

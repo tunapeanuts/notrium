@@ -365,10 +365,24 @@ fn draw_help(frame: &mut Frame, area: Rect) {
                 ("/", "search titles and text"),
                 ("j k  ↵", "choose a folder or note · open it"),
                 ("h l  Tab", "move between folders and notes"),
+                ("c", "toggle Calendar / Notes for this folder"),
+                ("h l  j k", "in Calendar: day / week"),
+                ("[ ]  T  ↵", "month / today / open or create day"),
                 ("r", "resume the latest note"),
                 ("g  1 2 3", "graph · switch screens"),
                 ("2", "back to the note being written"),
                 ("t  ^T", "switch theme (Ctrl+T works everywhere)"),
+            ],
+        ),
+        (
+            "COMMAND",
+            &[
+                (":w :q :wq", "save · home · save and quit"),
+                (":new :delete", "create · remove this note"),
+                (":graph :preview", "graph · preview"),
+                (":backup on/off", "local Git snapshots for this vault"),
+                (":backup now", "commit saved notes now"),
+                (":backup interval", "e.g. 5m; also :backup status"),
             ],
         ),
         (
@@ -391,14 +405,6 @@ fn draw_help(frame: &mut Frame, area: Rect) {
                     "yc  yy  v…y",
                     "copy the code block · the line · the selection",
                 ),
-            ],
-        ),
-        (
-            "COMMAND",
-            &[
-                (":w :q :wq", "save · home · save and quit"),
-                (":new :delete", "create · remove this note"),
-                (":graph :preview", "graph · preview"),
             ],
         ),
         (

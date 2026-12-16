@@ -70,6 +70,19 @@ impl App {
             self.status_until = None;
             changed = true;
         }
+        if self.settings.backup.enabled
+            && self.backup.due(now, self.settings.backup.interval_seconds)
+        {
+            match self.commit_backup() {
+                Ok(count) if count > 0 => self.set_status(format!("Git backup: {count} note(s)")),
+                Ok(_) => {}
+                Err(error) => {
+                    self.backup.postpone(now);
+                    self.set_status(format!("Git backup pending: {error}"));
+                }
+            }
+            changed = true;
+        }
         Ok(changed)
     }
 
@@ -124,7 +137,11 @@ impl App {
             io::stdout(),
             crossterm::cursor::SetCursorStyle::DefaultUserShape
         );
-        self.save_current()
+        self.save_current()?;
+        self.commit_backup().map_err(|error| {
+            io::Error::other(format!("Notes saved; Git backup is pending: {error}"))
+        })?;
+        Ok(())
     }
 }
 

@@ -1,11 +1,14 @@
 mod app_input;
 mod app_runtime;
 mod app_storage;
+mod backup;
+mod calendar;
 mod clipboard;
 mod editor;
 mod fx;
 mod graph;
 mod migration;
+mod settings;
 mod theme;
 mod ui;
 mod vault;
@@ -20,7 +23,9 @@ use std::{
 };
 
 use editor::{Editor, Mode};
+use settings::Settings;
 use theme::ThemeId;
+use time::Date;
 use vault::Vault;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +112,9 @@ pub(crate) struct App {
     /// Whether the home screen's keys move through the folders rather than
     /// the notes.
     pub home_on_folders: bool,
+    pub calendar_date: Date,
+    pub settings: Settings,
+    pub backup: backup::GitBackup,
     pub screen: Screen,
     pub overlay: Option<Overlay>,
     pub preview: bool,
@@ -132,12 +140,20 @@ pub(crate) struct App {
 impl App {
     fn new(vault: Vault, motion: bool) -> Self {
         let theme = ThemeId::load(&vault.root);
+        let settings = Settings::load(&vault.root);
+        let backup = backup::GitBackup::load(&vault.root);
         let editor = vault
             .notes
             .first()
             .map(|_| Editor::new(&vault.read_body(0).unwrap_or_default()))
             .unwrap_or_else(|| Editor::new(""));
-        let status = format!("{} Markdown notes  ·  local vault", vault.notes.len());
+        let status = if let Err(error) = &settings {
+            format!("Settings could not be read: {error}")
+        } else if let Err(error) = &backup {
+            format!("Git backup queue could not be read: {error}")
+        } else {
+            format!("{} Markdown notes  ·  local vault", vault.notes.len())
+        };
         Self {
             vault,
             editor,
@@ -146,6 +162,9 @@ impl App {
             home_selected: 0,
             home_folder: 0,
             home_on_folders: false,
+            calendar_date: calendar::today(),
+            settings: settings.unwrap_or_default(),
+            backup: backup.unwrap_or_default(),
             screen: Screen::Vestibule,
             overlay: None,
             preview: false,
@@ -280,6 +299,10 @@ impl App {
     fn set_status(&mut self, status: String) {
         self.status = status;
         self.status_until = Some(Instant::now() + Duration::from_secs(2));
+    }
+
+    fn calendar_for(&self, folder: &vault::Folder) -> bool {
+        matches!(folder, vault::Folder::Named(name) if self.settings.calendar_folders.contains(name))
     }
 }
 
@@ -447,6 +470,110 @@ mod tests {
                 .unwrap()
                 .contains('x')
         );
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn daily_folder_switches_between_calendar_and_notes() {
+        let path = env::temp_dir().join(format!(
+            "notrium-calendar-test-{}-{}",
+            std::process::id(),
+            NEXT_TEST.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(path.join("Daily")).unwrap();
+        fs::write(path.join("Daily/2025-06-15.md"), "# Sunday\n").unwrap();
+        let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
+        app.handle_key(key(KeyCode::Char('h'))).unwrap();
+        app.handle_key(key(KeyCode::Char('j'))).unwrap();
+        assert_eq!(
+            app.vault.folders()[app.home_folder].0,
+            vault::Folder::Named("Daily".into())
+        );
+        app.handle_key(key(KeyCode::Char('c'))).unwrap();
+        assert_eq!(calendar::date_label(app.calendar_date), "2025-06-15");
+        assert!(
+            Settings::load(&path)
+                .unwrap()
+                .calendar_folders
+                .contains("Daily")
+        );
+        app.handle_key(key(KeyCode::Enter)).unwrap();
+        for (width, height) in [(43, 14), (100, 30)] {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
+            let painted: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(painted.contains("2025 / 06"));
+        }
+        app.handle_key(key(KeyCode::Enter)).unwrap();
+        assert_eq!(
+            app.vault.notes[app.writing].path,
+            PathBuf::from("Daily/2025-06-15.md")
+        );
+        app.handle_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL))
+            .unwrap();
+        app.handle_key(key(KeyCode::Char('l'))).unwrap();
+        app.handle_key(key(KeyCode::Enter)).unwrap();
+        assert!(path.join("Daily/2025-06-16.md").exists());
+        app.handle_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL))
+            .unwrap();
+        app.handle_key(key(KeyCode::Char('c'))).unwrap();
+        assert!(
+            !Settings::load(&path)
+                .unwrap()
+                .calendar_folders
+                .contains("Daily")
+        );
+        assert_eq!(app.screen, Screen::Vestibule);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn git_backup_interval_is_saved_and_timer_commits_the_note() {
+        let path = env::temp_dir().join(format!(
+            "notrium-backup-test-{}-{}",
+            std::process::id(),
+            NEXT_TEST.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
+        let start = app.vault.create_note("Start").unwrap();
+        app.open_note(start).unwrap();
+        for character in ":backup on".chars() {
+            app.handle_key(key(KeyCode::Char(character))).unwrap();
+        }
+        app.handle_key(key(KeyCode::Enter)).unwrap();
+        assert!(app.settings.backup.enabled);
+        assert!(path.join(".git").exists());
+        for character in ":backup interval 10s".chars() {
+            app.handle_key(key(KeyCode::Char(character))).unwrap();
+        }
+        app.handle_key(key(KeyCode::Enter)).unwrap();
+        assert_eq!(Settings::load(&path).unwrap().backup.interval_seconds, 10);
+        let index = app.vault.create_note("Page").unwrap();
+        app.record_backup(app.vault.notes[index].path.clone());
+        assert_eq!(app.backup.count(), 1);
+        app.service_timers(Instant::now() + Duration::from_secs(11))
+            .unwrap();
+        assert_eq!(app.backup.count(), 0);
+        let output = std::process::Command::new("git")
+            .args([
+                "-C",
+                path.to_str().unwrap(),
+                "show",
+                "--format=",
+                "--name-only",
+                "HEAD",
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "Page.md");
         fs::remove_dir_all(path).unwrap();
     }
 

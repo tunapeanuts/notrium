@@ -9,7 +9,8 @@ use std::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
-    App, Editor, INK_MS, Mode, Overlay, Screen, clipboard, editor::EditorAction, graph, vault,
+    App, Editor, INK_MS, Mode, Overlay, Screen, calendar, clipboard, editor::EditorAction, graph,
+    vault,
 };
 
 impl App {
@@ -78,6 +79,8 @@ impl App {
     }
 
     fn handle_home(&mut self, key: KeyEvent) -> io::Result<()> {
+        let folder = self.home_folder().0;
+        let calendar = self.calendar_for(&folder) && !self.home_on_folders;
         match key.code {
             KeyCode::Char('n') => {
                 self.overlay = Some(Overlay::NewNote {
@@ -85,15 +88,36 @@ impl App {
                 })
             }
             KeyCode::Char('/') => self.start_search(),
+            KeyCode::Char('j') | KeyCode::Down if calendar => {
+                self.calendar_date = calendar::move_days(self.calendar_date, 7)
+            }
+            KeyCode::Char('k') | KeyCode::Up if calendar => {
+                self.calendar_date = calendar::move_days(self.calendar_date, -7)
+            }
             KeyCode::Char('j') | KeyCode::Down => self.home_step(1),
             KeyCode::Char('k') | KeyCode::Up => self.home_step(-1),
+            KeyCode::Char('h') | KeyCode::Left if calendar => {
+                self.calendar_date = calendar::move_days(self.calendar_date, -1)
+            }
+            KeyCode::Char('l') | KeyCode::Right if calendar => {
+                self.calendar_date = calendar::move_days(self.calendar_date, 1)
+            }
             KeyCode::Char('h') | KeyCode::Left => self.home_on_folders = true,
             KeyCode::Char('l') | KeyCode::Right => self.home_on_folders = false,
             KeyCode::Tab | KeyCode::BackTab => self.home_on_folders = !self.home_on_folders,
+            KeyCode::Char('c') => self.toggle_calendar(&folder),
+            KeyCode::Char('[') if calendar => {
+                self.calendar_date = calendar::move_month(self.calendar_date, -1)
+            }
+            KeyCode::Char(']') if calendar => {
+                self.calendar_date = calendar::move_month(self.calendar_date, 1)
+            }
+            KeyCode::Char('T') if calendar => self.calendar_date = calendar::today(),
             KeyCode::Enter if self.home_on_folders => {
                 self.home_on_folders = false;
                 self.home_selected = 0;
             }
+            KeyCode::Enter if calendar => self.open_calendar_date(&folder)?,
             KeyCode::Enter => {
                 let notes = self.vault.notes_in(&self.home_folder().0);
                 if let Some(&index) = notes.get(self.home_selected) {
@@ -113,6 +137,58 @@ impl App {
             KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
             _ => {}
         }
+        Ok(())
+    }
+
+    fn toggle_calendar(&mut self, folder: &vault::Folder) {
+        let vault::Folder::Named(name) = folder else {
+            self.set_status("Select a folder before choosing Calendar view".into());
+            return;
+        };
+        let mut settings = self.settings.clone();
+        let calendar = if settings.calendar_folders.contains(name) {
+            settings.calendar_folders.remove(name);
+            false
+        } else {
+            settings.calendar_folders.insert(name.clone());
+            true
+        };
+        match settings.save(&self.vault.root) {
+            Ok(()) => {
+                self.settings = settings;
+                if calendar {
+                    self.calendar_date = calendar::index(&self.vault, folder)
+                        .keys()
+                        .next_back()
+                        .copied()
+                        .unwrap_or_else(calendar::today);
+                }
+                self.set_status(format!(
+                    "{name}: {} view",
+                    if calendar { "Calendar" } else { "Notes" }
+                ));
+            }
+            Err(error) => self.set_status(format!("Could not save view: {error}")),
+        }
+    }
+
+    fn open_calendar_date(&mut self, folder: &vault::Folder) -> io::Result<()> {
+        let vault::Folder::Named(name) = folder else {
+            return Ok(());
+        };
+        if let Some(&index) = calendar::index(&self.vault, folder)
+            .get(&self.calendar_date)
+            .and_then(|notes| notes.first())
+        {
+            return self.open_note(index);
+        }
+        let title = calendar::date_label(self.calendar_date);
+        let index = self.vault.create_note_in(name, &title)?;
+        self.record_backup(self.vault.notes[index].path.clone());
+        self.open_note(index)?;
+        self.editor.mode = Mode::Insert;
+        self.editor.row = 2.min(self.editor.lines.len().saturating_sub(1));
+        self.editor.col = 0;
         Ok(())
     }
 
@@ -136,7 +212,7 @@ impl App {
                     });
                     return Ok(());
                 }
-                KeyCode::Char('h') => {
+                KeyCode::Char('h') | KeyCode::Char('o') => {
                     self.save_current()?;
                     self.screen = Screen::Vestibule;
                     return Ok(());
@@ -219,6 +295,7 @@ impl App {
                 })
             }
             EditorAction::DeleteNote => self.overlay = Some(Overlay::DeleteConfirm),
+            EditorAction::Backup(command) => self.handle_backup_command(&command),
             EditorAction::Copy { text, what } => {
                 clipboard::copy(&text);
                 self.set_status(format!("Copied {what}"));
@@ -314,6 +391,14 @@ impl App {
             let folders = self.vault.folders().len();
             self.home_folder = step(self.home_folder.min(folders - 1), folders);
             self.home_selected = 0;
+            let folder = self.home_folder().0;
+            if self.calendar_for(&folder) {
+                self.calendar_date = calendar::index(&self.vault, &folder)
+                    .keys()
+                    .next_back()
+                    .copied()
+                    .unwrap_or_else(calendar::today);
+            }
         } else {
             let notes = self.vault.notes_in(&self.home_folder().0).len();
             self.home_selected = step(self.home_selected.min(notes.saturating_sub(1)), notes);
@@ -376,6 +461,8 @@ impl App {
                             title.trim()
                         };
                         let index = self.vault.create_note(title)?;
+                        let path = self.vault.notes[index].path.clone();
+                        self.record_backup(path);
                         self.open_note(index)?;
                         self.editor.mode = Mode::Insert;
                         self.editor.row = 2.min(self.editor.lines.len().saturating_sub(1));
@@ -400,7 +487,9 @@ impl App {
                 {
                     // The note on the page is the one removed.
                     let title = self.vault.notes[self.writing].title.clone();
+                    let path = self.vault.notes[self.writing].path.clone();
                     self.vault.delete_note(self.writing)?;
+                    self.record_backup(path);
                     self.selected = self.writing.min(self.vault.notes.len().saturating_sub(1));
                     self.writing = self.selected;
                     self.home_selected = self

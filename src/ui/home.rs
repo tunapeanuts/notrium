@@ -13,7 +13,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{Scene, bay, chips, glass, pane, relative_time, truncate};
 use crate::{
-    App,
+    App, calendar,
     theme::{APSE, GRANITE, IVORY, MORTAR, NAVE, TAWNY, ThemeId, mix},
     vault::Folder,
 };
@@ -22,10 +22,15 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     // Folders on the left, the chosen folder's notes on the right, as tall
     // as they need; on a narrow screen, whichever of the two has the keys.
     let folders = app.vault.folders();
-    let shown = app.vault.notes_in(&chosen_folder(app, &folders).0).len();
-    let wanted = u16::try_from(shown.max(folders.len() + 3))
-        .unwrap_or(u16::MAX)
-        .saturating_add(2);
+    let folder = &chosen_folder(app, &folders).0;
+    let shown = chosen_folder(app, &folders).1;
+    let wanted = u16::try_from(
+        shown
+            .max(folders.len() + 3)
+            .max(if app.calendar_for(folder) { 12 } else { 0 }),
+    )
+    .unwrap_or(u16::MAX)
+    .saturating_add(2);
     // On the bay the lists keep to about half the height, leaving the sky
     // above them and the water around them; they scroll when longer.
     let scenic = area.height >= 20 && area.width >= 60;
@@ -72,14 +77,85 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
         frame.render_widget(Clear, left);
         frame.render_widget(Clear, right);
         draw_folders(frame, left, app, scene, &folders);
-        draw_notes(frame, right, app, &folders);
+        draw_content(frame, right, app, &folders);
     } else if app.home_on_folders {
         frame.render_widget(Clear, panels);
         draw_folders(frame, panels, app, scene, &folders);
     } else {
         frame.render_widget(Clear, panels);
-        draw_notes(frame, panels, app, &folders);
+        draw_content(frame, panels, app, &folders);
     }
+}
+
+fn draw_content(frame: &mut Frame, area: Rect, app: &App, folders: &[(Folder, usize)]) {
+    if app.calendar_for(&chosen_folder(app, folders).0) {
+        draw_calendar(frame, area, app, folders);
+    } else {
+        draw_notes(frame, area, app, folders);
+    }
+}
+
+fn draw_calendar(frame: &mut Frame, area: Rect, app: &App, folders: &[(Folder, usize)]) {
+    let folder = &chosen_folder(app, folders).0;
+    let block = home_pane(folder.label(), "▦", !app.home_on_folders);
+    let inner = block.inner(area);
+    let dates = calendar::index(&app.vault, folder);
+    let selected = app.calendar_date;
+    let first = calendar::grid_start(selected);
+    let today = calendar::today();
+    let mut lines = vec![
+        Line::from(format!(
+            "{} / {:02}",
+            selected.year(),
+            u8::from(selected.month())
+        ))
+        .centered()
+        .style(Style::new().fg(IVORY).bold()),
+        Line::from(" Mo   Tu   We   Th   Fr   Sa   Su")
+            .centered()
+            .style(Style::new().fg(GRANITE)),
+    ];
+    for week in 0..6 {
+        let mut spans = Vec::with_capacity(7);
+        for day in 0..7 {
+            let date = calendar::move_days(first, week * 7 + day);
+            let has_note = dates.contains_key(&date);
+            let label = format!("{:>2}{}  ", date.day(), if has_note { "•" } else { " " });
+            let color = if date == selected {
+                TAWNY
+            } else if date == today {
+                IVORY
+            } else if date.month() != selected.month() {
+                MORTAR
+            } else if has_note {
+                IVORY
+            } else {
+                GRANITE
+            };
+            let mut style = Style::new().fg(color);
+            if date == selected {
+                style = style.bg(APSE).bold();
+            }
+            spans.push(Span::styled(label, style));
+        }
+        lines.push(Line::from(spans).centered());
+    }
+    let selected_notes = dates.get(&selected);
+    let detail = selected_notes
+        .and_then(|notes| notes.first())
+        .map(|&index| app.vault.notes[index].title.as_str())
+        .unwrap_or("Enter to write this day");
+    lines.push(
+        Line::from(format!(
+            " {}  {}",
+            calendar::date_label(selected),
+            truncate(detail, usize::from(inner.width).saturating_sub(14))
+        ))
+        .style(Style::new().fg(IVORY)),
+    );
+    lines
+        .push(Line::from(" h/l day  j/k week  [/] month  c notes").style(Style::new().fg(GRANITE)));
+    frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
 /// The folder chosen on the home screen, kept in range.
@@ -189,8 +265,12 @@ fn draw_folders(
         .iter()
         .map(|(folder, count)| {
             let count = count.to_string();
-            let name = truncate(folder.label(), width.saturating_sub(count.len() + 1));
-            let gap = width.saturating_sub(name.width() + count.len());
+            let calendar_mark = if app.calendar_for(folder) { " ▦" } else { "" };
+            let name = truncate(
+                folder.label(),
+                width.saturating_sub(count.len() + calendar_mark.len() + 1),
+            );
+            let gap = width.saturating_sub(name.width() + count.len() + calendar_mark.width());
             let tone = if *folder == Folder::All {
                 IVORY
             } else {
@@ -198,6 +278,7 @@ fn draw_folders(
             };
             ListItem::new(Line::from(vec![
                 Span::styled(name, Style::new().fg(tone)),
+                Span::styled(calendar_mark, Style::new().fg(TAWNY)),
                 Span::raw(" ".repeat(gap)),
                 Span::styled(count, Style::new().fg(GRANITE)),
             ]))
