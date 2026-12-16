@@ -4,6 +4,7 @@
 
 mod input;
 mod list;
+mod paste;
 mod table;
 #[cfg(test)]
 mod tests;

@@ -4,8 +4,13 @@
 //! Shift+Tab brings it out. Whatever changes, every line of the tree is
 //! drawn again: `├──` for a branch with more after it at its level, `└──`
 //! for the last, and `│` down every level that goes on below.
+//!
+//! Outside a code block a Markdown reader would run a tree's lines into one
+//! paragraph and close up its columns, so a new tree begun there is fenced
+//! with its root; and ending a tree that closes its code block steps out
+//! below the fence.
 
-use super::{Editor, byte_index, char_len};
+use super::{Editor, byte_index, char_len, list};
 
 /// A level that goes on below this line.
 const PIPE: &str = "│   ";
@@ -17,6 +22,8 @@ const TEE: &str = "├── ";
 const ELBOW: &str = "└── ";
 /// What can be typed, followed by a space, to start a branch.
 const STARTS: [&str; 3] = ["|--", "`--", "+--"];
+/// The fence put round a tree begun outside a code block.
+const FENCE: &str = "```";
 
 /// How deep a tree line's branch stands: how many columns of `│` or blank
 /// come before its `├──` or `└──`. Each column and the branch are four
@@ -35,6 +42,16 @@ pub fn depth(line: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether `line` could be the root a tree hangs from, such as `notes/`:
+/// text with no Markdown of its own at its start.
+fn root(line: &str) -> bool {
+    let lead = list::lead(line);
+    !line.trim().is_empty()
+        && lead.len == 0
+        && depth(line).is_none()
+        && !line.starts_with(['#', '|', '`', '~'])
 }
 
 /// The first and last row of the tree that `row` is a branch of: the run of
@@ -132,9 +149,65 @@ impl Editor {
         let end = byte_index(&self.lines[self.row], self.col);
         self.lines[self.row].replace_range(columns.len()..end, ELBOW);
         self.col = 4 * (depth + 1);
+        self.fence();
         self.retree(self.row);
         self.mark_changed();
         true
+    }
+
+    /// Fences the branch just begun on the cursor's line, and the root on
+    /// the line above it if there is one, when it starts a tree outside a
+    /// code block.
+    fn fence(&mut self) {
+        let row = self.row;
+        let branch = |i: Option<usize>| i.and_then(|i| self.lines.get(i)).and_then(|l| depth(l));
+        if list::in_code(&self.lines, row)
+            || branch(row.checked_sub(1)).is_some()
+            || branch(Some(row + 1)).is_some()
+        {
+            return;
+        }
+        let first = match row.checked_sub(1) {
+            Some(above) if root(&self.lines[above]) => above,
+            _ => row,
+        };
+        self.lines.insert(row + 1, FENCE.into());
+        self.lines.insert(first, FENCE.into());
+        self.row += 1;
+    }
+
+    /// After a tree ends on the empty line at the cursor: if that line is
+    /// the last in its code block, the cursor steps out below the fence,
+    /// and a fence left round no branch, its root at most, is taken away.
+    fn leave_fence(&mut self) {
+        let row = self.row;
+        let code = |lines: &[String], i: usize| list::in_code(lines, i);
+        let closes =
+            row + 1 < self.lines.len() && code(&self.lines, row + 1) && !code(&self.lines, row + 2);
+        if !closes || !self.lines[row].is_empty() {
+            return;
+        }
+        self.lines.remove(row);
+        // The closing fence is on `row` now, its opening the nearest line
+        // above that is not inside the block.
+        let open = (0..row).rev().find(|&i| !code(&self.lines, i)).unwrap_or(0);
+        let mut after = row + 1;
+        let inside = open + 1..row;
+        if inside.len() <= 1 && inside.into_iter().all(|i| depth(&self.lines[i]).is_none()) {
+            // No branch is left, only a root if that: the fence goes too.
+            self.lines.remove(row);
+            self.lines.remove(open);
+            after = row - 1;
+        }
+        if self
+            .lines
+            .get(after)
+            .is_none_or(|line| !line.trim().is_empty())
+        {
+            self.lines.insert(after, String::new());
+        }
+        self.row = after;
+        self.col = 0;
     }
 
     /// Enter on a branch, after its `├── `: the text after the cursor goes
@@ -161,6 +234,7 @@ impl Editor {
                     self.retree(self.row - 1);
                 }
                 self.retree(self.row + 1);
+                self.leave_fence();
             }
             self.mark_changed();
             return true;
@@ -308,17 +382,23 @@ mod tests {
             &mut editor,
             "\n|-- Kitchen/\n\tRecipes.md\nPesto.md\n\u{1}Inbox.md",
         );
+        // Begun outside a code block, the tree is fenced with its root.
         assert_eq!(
             editor.lines,
             [
+                "```",
                 "notes/",
                 "├── Kitchen/",
                 "│   ├── Recipes.md",
                 "│   └── Pesto.md",
                 "└── Inbox.md",
+                "```",
             ]
         );
-        assert_eq!((editor.row, editor.col), (4, 12));
+        assert_eq!((editor.row, editor.col), (5, 12));
+        // Ending it steps out below the fence.
+        type_in(&mut editor, "\n\nnext");
+        assert_eq!(editor.lines[5..], ["└── Inbox.md", "```", "next"]);
         // Enter on an empty branch steps it out, then ends the tree, and
         // the branches above are drawn again as the last at their levels.
         let mut editor = typing("└── a\n    └── b", 1);
@@ -364,17 +444,15 @@ mod tests {
 
     #[test]
     fn a_tree_starts_only_where_one_can() {
-        for (typed, result) in [
-            ("|-- a", "└── a"),
-            ("`-- a", "└── a"),
-            ("+-- a", "└── a"),
-            ("x |-- a", "x |-- a"),
-            ("|--- a", "|--- a"),
-            ("| -- a", "| -- a"),
-        ] {
+        for start in ["|-- a", "`-- a", "+-- a"] {
             let mut editor = typing("", 0);
-            type_in(&mut editor, typed);
-            assert_eq!(editor.lines, [result], "{typed:?}");
+            type_in(&mut editor, start);
+            assert_eq!(editor.lines, ["```", "└── a", "```"], "{start:?}");
+        }
+        for not_a_start in ["x |-- a", "|--- a", "| -- a"] {
+            let mut editor = typing("", 0);
+            type_in(&mut editor, not_a_start);
+            assert_eq!(editor.lines, [not_a_start]);
         }
         // Under a branch, a start typed after its columns joins the tree.
         let mut editor = typing("└── a\n", 1);
@@ -387,6 +465,30 @@ mod tests {
             editor.lines,
             ["```", "src/", "├── main.rs", "└── lib.rs", "```"]
         );
+    }
+
+    #[test]
+    fn a_tree_is_fenced_only_where_it_begins_outside_code() {
+        // Text with Markdown of its own, or set apart by a blank line, is
+        // not taken in as the root.
+        for (body, row, result) in [
+            ("## Layout\n", 1, vec!["## Layout", "```", "└── a", "```"]),
+            ("- item\n", 1, vec!["- item", "```", "└── a", "```"]),
+            ("notes/\n\n", 2, vec!["notes/", "", "```", "└── a", "```"]),
+        ] {
+            let mut editor = typing(body, row);
+            type_in(&mut editor, "|-- a");
+            assert_eq!(editor.lines, result, "{body:?}");
+        }
+        // A tree begun and ended at once leaves no empty fence behind.
+        let mut editor = typing("text\n", 1);
+        type_in(&mut editor, "|-- \n");
+        assert_eq!(editor.lines, ["text", ""]);
+        assert_eq!((editor.row, editor.col), (1, 0));
+        // Ending a tree with more of its code block below stays inside.
+        let mut editor = typing("```\n└── a\nmore\n```", 1);
+        type_in(&mut editor, "\n\n");
+        assert_eq!(editor.lines, ["```", "└── a", "", "more", "```"]);
     }
 
     #[test]

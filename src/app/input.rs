@@ -81,6 +81,34 @@ impl App {
         result
     }
 
+    /// Text pasted into the terminal: into the note on the page, or the
+    /// first line of it into the search or the new note's title.
+    pub(crate) fn handle_paste(&mut self, text: &str) {
+        let line = text.lines().next().unwrap_or_default();
+        match &mut self.view.overlay {
+            Some(Overlay::Search {
+                query,
+                results,
+                selected,
+            }) => {
+                query.push_str(line);
+                *results = self.vault.search(query);
+                *selected = 0;
+            }
+            Some(Overlay::NewNote { title }) => title.push_str(line),
+            Some(_) => {}
+            None if self.view.screen == Screen::Scriptorium => {
+                let revision = self.editor.revision;
+                self.editor.paste(text);
+                if self.editor.revision != revision {
+                    self.view.last_edit = Some(Instant::now());
+                }
+                self.keep_cursor_visible();
+            }
+            None => {}
+        }
+    }
+
     fn dispatch_key(&mut self, key: KeyEvent) -> io::Result<()> {
         if let Some(overlay) = self.view.overlay.take() {
             return self.handle_overlay(overlay, key);

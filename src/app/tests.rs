@@ -99,6 +99,24 @@ fn input_and_autosave_work_without_a_terminal() {
 }
 
 #[test]
+fn a_paste_goes_whole_to_the_page_or_the_search() {
+    let path = env::temp_dir().join(format!("notrium-paste-test-{}", std::process::id()));
+    let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
+    let index = app.vault.create_note("Page").unwrap();
+    app.open_note(index).unwrap();
+    app.handle_key(key(KeyCode::Char('G'))).unwrap();
+    app.handle_key(key(KeyCode::Char('o'))).unwrap();
+    app.handle_paste("- one\r- two");
+    assert!(app.editor.body().ends_with("- one\n- two"));
+    assert!(app.view.last_edit.is_some());
+    app.handle_key(key(KeyCode::Esc)).unwrap();
+    app.handle_key(key(KeyCode::Char('/'))).unwrap();
+    app.handle_paste("Pa\nignored");
+    assert!(matches!(&app.view.overlay, Some(Overlay::Search { query, .. }) if query == "Pa"));
+    fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
 fn daily_folder_switches_between_calendar_and_notes() {
     let path = env::temp_dir().join(format!(
         "notrium-calendar-test-{}-{}",

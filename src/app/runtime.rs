@@ -92,6 +92,8 @@ impl App {
     }
 
     pub(crate) fn run(&mut self, terminal: &mut ratatui::DefaultTerminal) -> io::Result<()> {
+        // A paste arrives whole, not as keys that would each be acted on.
+        let _ = crossterm::execute!(io::stdout(), event::EnableBracketedPaste);
         let mut last_frame = Instant::now();
         let mut cursor_mode = None;
         let mut needs_draw = true;
@@ -126,6 +128,10 @@ impl App {
                         self.handle_key(key)?;
                         needs_draw = true;
                     }
+                    Event::Paste(text) => {
+                        self.handle_paste(&text);
+                        needs_draw = true;
+                    }
                     Event::Resize(_, _) => needs_draw = true,
                     _ => {}
                 }
@@ -141,7 +147,8 @@ impl App {
         }
         let _ = crossterm::execute!(
             io::stdout(),
-            crossterm::cursor::SetCursorStyle::DefaultUserShape
+            crossterm::cursor::SetCursorStyle::DefaultUserShape,
+            event::DisableBracketedPaste
         );
         self.save_current()?;
         self.commit_backup().map_err(|error| {
