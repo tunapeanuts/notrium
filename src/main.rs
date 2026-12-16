@@ -352,7 +352,7 @@ fn main() -> io::Result<()> {
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             println!(
-                "notrium 0.1.0\n\nUsage: notrium [VAULT_DIR] [--no-motion] [--theme stone|edinburgh]\n       notrium --import SOURCE_VAULT NEW_DESTINATION\n\nOpen a local folder of Markdown notes. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes."
+                "notrium 0.1.0\n\nUsage: notrium [VAULT_DIR] [--no-motion] [--theme stone|edinburgh|venice]\n       notrium --import SOURCE_VAULT NEW_DESTINATION\n\nOpen a local folder of Markdown notes. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes."
             );
             return Ok(());
         } else if arg == "--no-motion" {
@@ -361,14 +361,14 @@ fn main() -> io::Result<()> {
             let value = args.next().ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--theme needs stone or edinburgh",
+                    "--theme needs stone, edinburgh or venice",
                 )
             })?;
             theme_override = ThemeId::parse(&value.to_string_lossy());
             if theme_override.is_none() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "Unknown theme; use stone or edinburgh",
+                    "Unknown theme; use stone, edinburgh or venice",
                 ));
             }
         } else if arg.to_string_lossy().starts_with('-') {

@@ -19,6 +19,9 @@ pub enum ThemeId {
     /// Edinburgh at the end of a summer evening: honey sandstone, the black
     /// crag under the castle, slate roofs and the blue of the saltire.
     Edinburgh,
+    /// Venice on a clear day: the green of the canal, white Istrian stone,
+    /// terracotta and ochre plaster under a blue sky.
+    Venice,
 }
 
 impl ThemeId {
@@ -26,6 +29,7 @@ impl ThemeId {
         match self {
             Self::Stone => "stone",
             Self::Edinburgh => "edinburgh",
+            Self::Venice => "venice",
         }
     }
 
@@ -33,6 +37,7 @@ impl ThemeId {
         match value.trim().to_ascii_lowercase().as_str() {
             "stone" => Some(Self::Stone),
             "edinburgh" => Some(Self::Edinburgh),
+            "venice" => Some(Self::Venice),
             _ => None,
         }
     }
@@ -40,7 +45,8 @@ impl ThemeId {
     pub fn next(self) -> Self {
         match self {
             Self::Stone => Self::Edinburgh,
-            Self::Edinburgh => Self::Stone,
+            Self::Edinburgh => Self::Venice,
+            Self::Venice => Self::Stone,
         }
     }
 
@@ -65,6 +71,7 @@ impl ThemeId {
         let palette = match self {
             Self::Stone => return,
             Self::Edinburgh => &EDINBURGH,
+            Self::Venice => &VENICE,
         };
         let mut mapped = HashMap::new();
         for y in area.top()..area.bottom() {
@@ -123,6 +130,25 @@ const EDINBURGH: [(Color, Color); 13] = [
     (SAND, Color::Rgb(198, 168, 126)),
     (RUST, Color::Rgb(184, 88, 74)),
     (RUBRIC, Color::Rgb(202, 114, 98)),
+];
+
+/// The stone palette as Venice has it: a dark ground with the green of the
+/// lagoon in it, terracotta for the accents, gilding for gold, the sky's
+/// blue, the canal's green and Venetian red, a little softened.
+const VENICE: [(Color, Color); 13] = [
+    (SHADOW, Color::Rgb(14, 19, 22)),
+    (NAVE, Color::Rgb(19, 26, 30)),
+    (APSE, Color::Rgb(31, 41, 46)),
+    (MORTAR, Color::Rgb(68, 84, 90)),
+    (GRANITE, Color::Rgb(152, 156, 150)),
+    (IVORY, Color::Rgb(236, 228, 212)),
+    (TAWNY, Color::Rgb(214, 164, 118)),
+    (GOLD, Color::Rgb(230, 186, 98)),
+    (SLATE, Color::Rgb(110, 152, 184)),
+    (SEA, Color::Rgb(96, 172, 160)),
+    (SAND, Color::Rgb(214, 182, 136)),
+    (RUST, Color::Rgb(190, 86, 66)),
+    (RUBRIC, Color::Rgb(204, 112, 90)),
 ];
 
 /// A colour moved from the stone palette to `palette`: by its nearest
@@ -221,10 +247,29 @@ mod tests {
         let path = std::env::temp_dir().join(format!("notrium-theme-test-{}", std::process::id()));
         ThemeId::Edinburgh.save(&path).unwrap();
         assert_eq!(ThemeId::load(&path), ThemeId::Edinburgh);
+        ThemeId::Venice.save(&path).unwrap();
+        assert_eq!(ThemeId::load(&path), ThemeId::Venice);
         // A vault left on the theme that was retired opens in stone.
         std::fs::write(path.join(".notrium/theme"), "chapelle").unwrap();
         assert_eq!(ThemeId::load(&path), ThemeId::Stone);
         std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn switching_goes_through_every_theme_and_back() {
+        let mut theme = ThemeId::Stone;
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            seen.push(theme.name());
+            assert_eq!(ThemeId::parse(theme.name()), Some(theme));
+            theme = theme.next();
+        }
+        assert_eq!(theme, ThemeId::Stone);
+        assert_eq!(seen, ["stone", "edinburgh", "venice"]);
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 1, 1));
+        buffer[(0, 0)].set_bg(SEA);
+        ThemeId::Venice.colorize(&mut buffer, Rect::new(0, 0, 1, 1));
+        assert_eq!(buffer[(0, 0)].bg, Color::Rgb(96, 172, 160));
     }
 
     #[test]

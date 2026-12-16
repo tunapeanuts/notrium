@@ -318,7 +318,7 @@ impl Flagpole {
         }
         let cross = (fx - fy).abs() < 0.22 || (fx + fy - 1.0).abs() < 0.22;
         // Too small a flag to show its cross flies plain blue.
-        Some(Part::Flag(cross && wide >= 5.0))
+        Some(Part::Flag(cross && wide >= 4.0))
     }
 }
 
@@ -510,7 +510,7 @@ impl House {
             }
             return Some((mix(self.tone, rgb(24, 22, 26), 0.3), false));
         }
-        Some((mix(self.tone, GLOW, if rim { 0.4 } else { 0.0 }), false))
+        Some((mix(self.tone, GLOW, if rim { 0.3 } else { 0.0 }), false))
     }
 }
 
@@ -619,13 +619,13 @@ impl View {
         let mut far = street(width, horizon + (foot - horizon) * 0.6, scale, 33);
         far.retain(|house| house.to < crag_from || house.from > crag_to);
         let streets = vec![
-            (street(width, foot + land * 0.7, scale * 1.7, 31), 0.0, 0.6),
+            (street(width, foot + land * 0.7, scale * 1.7, 31), 0.0, 0.78),
             (
                 street(width, foot + land * 0.35, scale * 1.3, 32),
-                0.05,
-                0.5,
+                0.03,
+                0.7,
             ),
-            (far, 0.2, 0.5),
+            (far, 0.08, 0.7),
         ];
         Self {
             width,
@@ -796,42 +796,22 @@ pub fn draw(frame: &mut Frame, area: Rect, clock: f64) {
         },
     };
     let mut canvas = Braille::new(area);
-    // Each shape's dots within its box, then the outline: a dot that is
-    // inside with something outside beside it. Clock and flags are filled.
-    let mut outline =
-        |x0: f64, x1: f64, top: f64, bottom: f64, at: &dyn Fn(f64, f64) -> Option<Part>| {
-            let (x0, x1) = (x0.floor().max(0.0) as i32, x1.ceil().min(wide) as i32);
-            let (y0, y1) = (top.floor().max(0.0) as i32, bottom.ceil().min(high) as i32);
-            let inside = |x: i32, y: i32| at(f64::from(x), f64::from(y));
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let Some(part) = inside(x, y) else {
-                        continue;
-                    };
-                    let filled = matches!(part, Part::Face | Part::Flag(_));
-                    let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                        .iter()
-                        .any(|&(dx, dy)| inside(x + dx, y + dy).is_none());
-                    if filled || edge || part == Part::Hand {
-                        canvas.dot(x, y, part.faint());
-                    }
-                }
-            }
-        };
-    outline(
-        castle.left,
-        castle.right() + 2.0,
-        foot - size * 1.2,
-        foot,
-        &|x, y| castle.at(x + 0.5, foot - y - 0.5, clock),
+    // Clock and flag are filled; the rest is outlined.
+    let faint = |part: Option<Part>| {
+        part.map(|part| {
+            let filled = matches!(part, Part::Face | Part::Hand | Part::Flag(_));
+            (part.faint(), filled)
+        })
+    };
+    canvas.outline(
+        (castle.left, foot - size * 1.2),
+        (castle.right() + 2.0, foot),
+        |x, y| faint(castle.at(f64::from(x) + 0.5, foot - f64::from(y) - 0.5, clock)),
     );
-    let base = high;
-    outline(
-        tower.middle - 0.2 * tower.size,
-        tower.middle + 0.25 * tower.size,
-        base - tower.size * 1.15,
-        base,
-        &|x, y| tower.at(x + 0.5, base - y - 0.5),
+    canvas.outline(
+        (tower.middle - 0.2 * tower.size, high - tower.size * 1.15),
+        (tower.middle + 0.25 * tower.size, high),
+        |x, y| faint(tower.at(f64::from(x) + 0.5, high - f64::from(y) - 0.5)),
     );
     canvas.render(frame.buffer_mut());
 }

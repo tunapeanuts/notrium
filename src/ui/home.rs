@@ -11,7 +11,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::{Scene, bay, chips, edinburgh, pane, relative_time, truncate};
+use super::{Scene, bay, chips, edinburgh, pane, relative_time, truncate, venice};
 use crate::{
     App, calendar,
     theme::{APSE, GRANITE, IVORY, MORTAR, NAVE, TAWNY, ThemeId, mix},
@@ -55,6 +55,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
         match app.theme {
             ThemeId::Stone => bay::panorama(frame, area, horizon, app.anim.clock),
             ThemeId::Edinburgh => edinburgh::panorama(frame, area, horizon, app.anim.clock),
+            ThemeId::Venice => venice::panorama(frame, area, horizon, app.anim.clock),
         }
         Rect::new(
             area.x + (area.width - width) / 2,

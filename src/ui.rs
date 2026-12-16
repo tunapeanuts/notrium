@@ -12,6 +12,7 @@ mod math;
 mod ornament;
 mod overlay;
 mod plan;
+mod venice;
 pub(crate) mod write;
 
 use std::{
@@ -130,11 +131,21 @@ const CASTLE: [&str; 4] = [
     "############",
 ];
 
+/// The Salute the same way: the lantern on its great dome, and the lesser
+/// dome with a bell tower on the right.
+const DOME: [&str; 4] = [
+    "....#.......",
+    "...###...#..",
+    "..#####.###.",
+    "############",
+];
+
 /// The theme's mark as one row of Braille cells.
 pub fn mark(theme: ThemeId) -> String {
     let rows = match theme {
         ThemeId::Stone => MONT,
         ThemeId::Edinburgh => CASTLE,
+        ThemeId::Venice => DOME,
     };
     // Dot bits of a Braille cell, by (column, row) within the cell.
     const BITS: [[u32; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
@@ -601,11 +612,34 @@ mod tests {
         let stone = terminal.backend().buffer().clone();
         app.theme = crate::theme::ThemeId::Edinburgh;
         terminal.draw(|frame| draw(frame, &app)).unwrap();
-        let edinburgh = terminal.backend().buffer();
-        assert_ne!(stone, *edinburgh);
+        let edinburgh = terminal.backend().buffer().clone();
+        assert_ne!(stone, edinburgh);
         assert_eq!(edinburgh[(0, 0)].bg, Color::Rgb(15, 17, 21));
         if std::env::var_os("NOTRIUM_SNAPSHOT").is_some() {
             println!("edinburgh 100x30\n{}", snapshot(&terminal));
+        }
+        app.theme = crate::theme::ThemeId::Venice;
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let venice = terminal.backend().buffer();
+        assert_ne!(edinburgh, *venice);
+        assert_eq!(venice[(0, 0)].bg, Color::Rgb(14, 19, 22));
+    }
+
+    #[test]
+    fn every_theme_draws_at_every_size() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
+        let mut app = App::new(Vault::open(root).unwrap(), false);
+        let mut theme = crate::theme::ThemeId::Stone;
+        for _ in 0..3 {
+            app.theme = theme;
+            for (width, height) in [(24, 8), (43, 14), (60, 20), (100, 30), (240, 70)] {
+                for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
+                    app.screen = screen;
+                    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+                    terminal.draw(|frame| draw(frame, &app)).unwrap();
+                }
+            }
+            theme = theme.next();
         }
     }
 

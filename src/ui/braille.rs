@@ -63,6 +63,35 @@ impl Braille {
         }
     }
 
+    /// The outline of a shape within the box of dots from `top_left` to
+    /// `bottom_right`: each dot inside it with a dot outside beside it, in
+    /// the colour `at` gives for the dot. A dot `at` marks as filled is lit
+    /// wherever it lies, edge or not.
+    pub fn outline(
+        &mut self,
+        (left, top): (f64, f64),
+        (right, bottom): (f64, f64),
+        at: impl Fn(i32, i32) -> Option<(Color, bool)>,
+    ) {
+        let width = 2 * i32::from(self.area.width);
+        let height = 4 * i32::from(self.area.height);
+        let (x0, x1) = (left.floor() as i32, right.ceil() as i32);
+        let (y0, y1) = (top.floor() as i32, bottom.ceil() as i32);
+        for y in y0.max(0)..y1.min(height) {
+            for x in x0.max(0)..x1.min(width) {
+                let Some((color, filled)) = at(x, y) else {
+                    continue;
+                };
+                let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .iter()
+                    .any(|&(dx, dy)| at(x + dx, y + dy).is_none());
+                if filled || edge {
+                    self.dot(x, y, color);
+                }
+            }
+        }
+    }
+
     /// Darkens a cell's ground, as for the depth of an opening.
     pub fn shade(&mut self, x: i32, y: i32, color: Color) {
         if let Some(i) = self.index(x, y) {
