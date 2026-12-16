@@ -22,13 +22,37 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 - **Obsidian import.** Copy a vault, with its attachments and `.obsidian` settings, into a new folder without changing a byte.
 - **Three themes.** Mont-Saint-Michel at dusk, Edinburgh on a summer evening, and Venice under thin cloud, each with its own colours, header mark and scenes. The motion is slow and calm, and `--no-motion` turns it off.
 
-## Screens
+## The editor
 
 ![The editor with the Markdown source on the left and its preview on the right](docs/images/editor.png)
 
-| The town plan of a vault | Inside a building |
+## Build a town
+
+The Graph draws the vault as a walled town, and the town grows as you write.
+Every link can raise a house, and a house can grow into a cathedral.
+
+![The Graph as a town plan: buildings of every size for groups of linked notes, footpaths between buildings whose notes link, and people and trees in the streets for notes without links](docs/images/graph-town.png)
+
+A note with no links stands in the street as a person, a tree, a lamp or a stall.
+Link two notes and they raise a small house.
+The more notes a group of links takes in, the larger its building grows, through four sizes: 2 notes, 3 to 7, 8 to 16, and 17 to 30.
+From four notes on, the shape of the links decides how the building is raised:
+
+- **Gothic**: links that run on in a chain build it tall and stepped, under a spire.
+- **Baroque**: links gathered round one note build it wide and symmetrical, under a dome.
+- **Romanesque**: anything in between builds it low and plain, under a gable.
+
+A group of more than 30 notes is parted where its links are thinnest, into a quarter of buildings with footpaths between them.
+
+![Every building a group of notes can raise: a lone note is a figure in the street, two linked notes a small house, and from there Romanesque, Gothic and Baroque buildings in three sizes each](docs/images/graph-grades.png)
+
+Press `Enter` on a building to go inside.
+Each note becomes part of its front: the most linked note is the doorway, a note with two links or more a window, and a note at the end of a path a statue in a niche.
+The chosen note's links and backlinks are listed beside it.
+
+| A chain of chapters, built Gothic | Recipes round one note, built Baroque |
 | --- | --- |
-| ![The Graph as a town plan: buildings for groups of linked notes, small figures for notes without links](docs/images/graph-town.png) | ![A Romanesque building whose windows and doorway are notes, with the chosen note's links beside it](docs/images/graph-building.png) |
+| ![A tall Gothic building whose windows are the chapters of a novel, the middle chapter as its doorway](docs/images/graph-gothic.png) | ![A wide Baroque building under a dome, each recipe a statue in a niche and the note that lists them the doorway](docs/images/graph-baroque.png) |
 
 ## Themes
 
