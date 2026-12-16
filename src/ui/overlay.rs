@@ -380,6 +380,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
                 (":w :q :wq", "save · home · save and quit"),
                 (":new :delete", "create · remove this note"),
                 (":graph :preview", "graph · preview"),
+                (":table 3x4", "an empty table · columns x rows"),
                 (":backup on/off", "local Git snapshots for this vault"),
                 (":backup now", "commit saved notes now"),
                 (":backup interval", "e.g. 5m; also :backup status"),
@@ -402,6 +403,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
                 (":b  ^B", "back into this note's building in the Graph"),
                 ("↵", "lists and quotes carry on · twice ends the list"),
                 ("Tab ⇧Tab", "nest a list item · bring it back out"),
+                ("|-- Space", "start a tree · ↵ Tab ⇧Tab grow it"),
                 (
                     "yc  yy  v…y",
                     "copy the code block · the line · the selection",

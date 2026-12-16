@@ -72,6 +72,7 @@ impl Editor {
                 }
                 (Some('d'), KeyCode::Char('d')) => {
                     self.delete_line();
+                    self.retree_near(self.row);
                     return None;
                 }
                 (Some('y'), KeyCode::Char('y')) => {
@@ -125,6 +126,9 @@ impl Editor {
                 self.enter_insert();
             }
             KeyCode::Char('o') if !visual => {
+                if self.open_branch(true) {
+                    return None;
+                }
                 self.checkpoint();
                 let opening = self.opening(self.row, true);
                 self.col = opening.len();
@@ -135,6 +139,9 @@ impl Editor {
                 self.enter_insert_after_change();
             }
             KeyCode::Char('O') if !visual => {
+                if self.open_branch(false) {
+                    return None;
+                }
                 self.checkpoint();
                 let opening = self.opening(self.row, false);
                 self.col = opening.len();
@@ -183,7 +190,7 @@ impl Editor {
             KeyCode::Home => self.col = 0,
             KeyCode::End => self.col = char_len(&self.lines[self.row]),
             KeyCode::Backspace => {
-                if !self.backspace_mark() {
+                if !self.backspace_branch() && !self.backspace_mark() {
                     self.backspace();
                 }
             }
@@ -196,17 +203,26 @@ impl Editor {
             {
                 self.insert_newline();
             }
-            KeyCode::Enter => self.enter(),
+            KeyCode::Enter => {
+                if !self.enter_branch() {
+                    self.enter();
+                }
+            }
             KeyCode::Tab => {
-                if list::in_code(&self.lines, self.row) || !self.shift_item(true) {
+                if !self.shift_branch(true)
+                    && (list::in_code(&self.lines, self.row) || !self.shift_item(true))
+                {
                     self.insert_text("    ");
                 }
             }
             KeyCode::BackTab => {
-                if !list::in_code(&self.lines, self.row) {
+                if !self.shift_branch(false) && !list::in_code(&self.lines, self.row) {
                     self.shift_item(false);
                 }
             }
+            // A space after `|--` starts a branch of a tree.
+            KeyCode::Char(' ')
+                if !key.modifiers.contains(KeyModifiers::ALT) && self.start_branch() => {}
             KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::ALT) => {
                 self.insert_text(&ch.to_string());
             }
@@ -257,6 +273,9 @@ impl Editor {
                     value if value.starts_with("backup ") => Some(EditorAction::Backup(
                         value.trim_start_matches("backup ").to_owned(),
                     )),
+                    value if value == "table" || value.starts_with("table ") => {
+                        self.table_command(&value["table".len()..])
+                    }
                     _ => None,
                 }
             }

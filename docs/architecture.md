@@ -6,7 +6,7 @@
 
 `App` は `ViewState` と `AppCaches` をそれぞれ一つのフィールドとして所有する。描画器は画面状態を読み、入力処理がそれを更新する。キャッシュの内部は `app/cache.rs` に閉じ、画面側は `App` の取得メソッドから結果を受け取る。`app/tests.rs` には入力・保存・キャッシュ更新の結合テストを置く。
 
-`Editor` のキー解釈は `editor/input.rs`、数式の記号変換と二次元組版はそれぞれ `ui/math/symbols.rs` と `ui/math/block.rs` に分けた。大きなテスト群は各モジュールの `tests.rs` に置き、動作と画面描画を同じモジュールの公開範囲で検証する。
+`Editor` のキー解釈は `editor/input.rs`、罫線ツリーの入力は `editor/tree.rs`、`:table` は `editor/table.rs`、数式の記号変換と二次元組版はそれぞれ `ui/math/symbols.rs` と `ui/math/block.rs` に分けた。大きなテスト群は各モジュールの `tests.rs` に置き、動作と画面描画を同じモジュールの公開範囲で検証する。
 
 Graph は `graph.rs` に公開モデルと組み立て、`graph/links.rs` に WikiLink 解決、`graph/topology.rs` に建物への分割、`graph/placement.rs` に街の配置を置く。街の画面は `ui/plan.rs` が描画をまとめ、`ui/plan/layout.rs` が表示領域への配置、`ui/plan/art.rs` が建物と街の人物の点字図案を持つ。描画用の配置と Vault の索引を別の責務として扱う。
 

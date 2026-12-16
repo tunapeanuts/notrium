@@ -1017,8 +1017,29 @@ pub fn typeset(lines: &[String], width: u16, copy: Option<usize>) -> Page {
             i += 1;
             continue;
         }
-        let spans = inline(line.trim_start(), body(), true);
-        out.extend(wrap(&spans, measure, vec![pad()], vec![pad()]));
+        // A branch of a box-drawn tree keeps its columns and branch as
+        // drawn, coloured as list markers are; its text is set as any.
+        let mut after = line
+            .char_indices()
+            .skip_while(|&(_, c)| matches!(c, ' ' | '\u{a0}' | '│'));
+        let branch = match after.next() {
+            Some((_, '├' | '└')) => {
+                after.nth(2).map_or(line.len(), |(at, c)| at + c.len_utf8())
+            }
+            _ => 0,
+        };
+        let (drawn, text) = line.split_at(branch);
+        let spans = inline(text.trim_start(), body(), true);
+        let hang = " ".repeat(drawn.chars().count());
+        out.extend(wrap(
+            &spans,
+            measure,
+            vec![
+                pad(),
+                Span::styled(drawn.to_owned(), Style::new().fg(TAWNY)),
+            ],
+            vec![pad(), Span::raw(hang)],
+        ));
         i += 1;
     }
     while out.last().is_some_and(|line| line.width() == 0) {
@@ -1058,6 +1079,24 @@ mod tests {
         let lines: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
         let page = typeset(&lines, width, None);
         (page.lines.iter().map(text).collect(), page)
+    }
+
+    #[test]
+    fn tree_lines_keep_their_columns() {
+        let (out, _) = rows(
+            &[
+                "notes/",
+                "├── Kitchen/",
+                "│   └── Recipes.md",
+                "└── Garden/",
+                "    └── Seeds.md",
+            ],
+            40,
+        );
+        let at = |line: &str, c: char| line.chars().position(|x| x == c);
+        let start = at(&out[1], '├').unwrap();
+        assert_eq!(at(&out[2], '└'), Some(start + 4));
+        assert_eq!(at(&out[4], '└'), Some(start + 4));
     }
 
     #[test]

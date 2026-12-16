@@ -4,8 +4,10 @@
 
 mod input;
 mod list;
+mod table;
 #[cfg(test)]
 mod tests;
+mod tree;
 use list::Mark;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
