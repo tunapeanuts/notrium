@@ -10,6 +10,8 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
+To try your change, open the sample notes with `cargo run -- demo-vault`.
+
 `cargo test --offline` also works after dependencies have been downloaded. Include a focused test when changing note persistence, input behavior, link resolution, or cache invalidation. Tests should create their own temporary vaults and should not depend on files that a user may add to `demo-vault/`.
 
 ## Performance work

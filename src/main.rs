@@ -16,11 +16,23 @@ pub(crate) use app::{
     SELECT_MS, Screen,
 };
 pub(crate) use editor::{Editor, Mode};
-use std::{env, io, path::PathBuf};
+use std::{env, io, path::PathBuf, process::ExitCode};
 use theme::ThemeId;
 use vault::Vault;
 
-fn main() -> io::Result<()> {
+const USAGE: &str = "Usage: notrium VAULT_DIR [--no-motion] [--theme mont-saint-michel|edinburgh|venice]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("notrium: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> io::Result<()> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     if arguments.first().is_some_and(|arg| arg == "--import") {
         if arguments.len() != 3 {
@@ -48,8 +60,12 @@ fn main() -> io::Result<()> {
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             println!(
-                "notrium 0.1.0\n\nUsage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice]\n       notrium --import SOURCE_VAULT NEW_DESTINATION\n\nOpen a local folder of Markdown notes. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes."
+                "notrium {}\n\n{USAGE}\n\nOpen a local folder of Markdown notes; it is created if missing. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes.",
+                env!("CARGO_PKG_VERSION")
             );
+            return Ok(());
+        } else if arg == "--version" || arg == "-V" {
+            println!("notrium {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         } else if arg == "--no-motion" {
             motion = false;
@@ -79,8 +95,12 @@ fn main() -> io::Result<()> {
             ));
         }
     }
-    let vault_path =
-        vault_path.unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault"));
+    let vault_path = vault_path.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Pass the folder of your notes, e.g. notrium ~/notes\n\n{USAGE}"),
+        )
+    })?;
     let vault = Vault::open(vault_path)?;
     let mut app = App::new(vault, motion);
     if let Some(theme) = theme_override {
