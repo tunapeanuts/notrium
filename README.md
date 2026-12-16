@@ -2,6 +2,7 @@
 
 A local-first Markdown editor for the terminal, drawn like old European architecture.
 
+[![Release](https://img.shields.io/github/v/release/tunapeanuts/notrium)](https://github.com/tunapeanuts/notrium/releases/latest)
 [![CI](https://github.com/tunapeanuts/notrium/actions/workflows/ci.yml/badge.svg)](https://github.com/tunapeanuts/notrium/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](https://www.rust-lang.org)
