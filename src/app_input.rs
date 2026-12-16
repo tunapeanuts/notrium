@@ -21,6 +21,7 @@ impl App {
         let mode = self.editor.mode;
         let selected = self.selected;
         let inside = self.in_building;
+        let back_at = self.anim.back_at;
         let typing = screen == Screen::Scriptorium
             && !had_overlay
             && mode == Mode::Insert
@@ -33,10 +34,15 @@ impl App {
         if self.screen != screen {
             self.anim.prev_screen = screen;
             self.anim.screen_at = Some(now);
-            // The Graph screen always opens on the plan of the town.
-            if self.screen == Screen::Cloister {
+            // The Graph screen opens on the plan of the town, unless the
+            // page went back into its building.
+            if self.screen == Screen::Cloister && self.anim.back_at == back_at {
                 self.in_building = false;
             }
+        }
+        if self.anim.back_at != back_at {
+            // The page going back is its own way onto the screen.
+            self.anim.screen_at = None;
         }
         if self.overlay.is_some() && !had_overlay {
             self.anim.overlay_at = Some(now);
@@ -49,8 +55,11 @@ impl App {
             self.anim.prev_selected = selected;
             self.anim.select_at = Some(now);
         }
-        if self.in_building && !inside {
+        if self.in_building && !inside && self.anim.back_at == back_at {
             self.anim.enter_at = Some(now);
+        }
+        if inside && !self.in_building && screen == Screen::Cloister && self.screen == screen {
+            self.anim.leave_at = Some(now);
         }
         self.anim
             .ink
@@ -210,6 +219,7 @@ impl App {
                     self.screen = Screen::Cloister;
                     return Ok(());
                 }
+                KeyCode::Char('b') => return self.back_to_building(),
                 KeyCode::Char('p') => {
                     self.preview = !self.preview;
                     return Ok(());
@@ -292,6 +302,7 @@ impl App {
                 self.save_current()?;
                 self.screen = Screen::Cloister;
             }
+            EditorAction::Building => self.back_to_building()?,
             EditorAction::Home => {
                 self.save_current()?;
                 self.screen = Screen::Vestibule;
@@ -583,6 +594,25 @@ impl App {
             results: self.vault.search(""),
             selected: 0,
         });
+    }
+
+    /// From the page back to the Graph: into the building the note being
+    /// written stands in, its piece chosen, or onto the town plan with its
+    /// figure chosen if it has no links.
+    fn back_to_building(&mut self) -> io::Result<()> {
+        self.save_current()?;
+        if self.writing >= self.vault.notes.len() {
+            return Ok(());
+        }
+        self.selected = self.writing;
+        self.screen = Screen::Cloister;
+        let town = self.town();
+        self.in_building = town
+            .places
+            .get(self.selected)
+            .is_some_and(|place| town.buildings[place.building].style.is_some());
+        self.anim.back_at = Some(Instant::now());
+        Ok(())
     }
 
     pub(crate) fn open_note(&mut self, index: usize) -> io::Result<()> {

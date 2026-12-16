@@ -30,7 +30,7 @@ use super::{
     plan, spaced, truncate,
 };
 use crate::{
-    App, ENTER_MS, SELECT_MS,
+    App, BACK_MS, ENTER_MS, SELECT_MS,
     graph::{self, Town},
     theme::{
         GOLD, GRANITE, IVORY, MORTAR, NAVE, SEA, SHADOW, SLATE, TAWNY, ease_in_out, ease_out_cubic,
@@ -82,14 +82,18 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
     } else {
         1.0
     };
-    // Going in, the camera first closes in on the chosen building on the
-    // plan, its miniature growing to the size of its front while the town
-    // sinks into the dark; then the front itself comes up out of the dark.
-    let entering = if app.in_building {
+    // How far in the camera is, from the plan (0) to the chosen building's
+    // front (1). Going in, it first closes in on the building on the plan,
+    // its miniature growing to the size of its front while the town sinks
+    // into the dark; then the front itself comes up out of the dark. Coming
+    // out runs the same way back.
+    let depth = if app.in_building {
         app.progress(app.anim.enter_at, ENTER_MS)
     } else {
-        1.0
+        1.0 - app.progress(app.anim.leave_at, ENTER_MS)
     };
+    // The page of a note opened from here going back into its place.
+    let returning = app.progress(app.anim.back_at, BACK_MS);
     let front_at = {
         let width = town.buildings[chosen]
             .width
@@ -104,7 +108,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
         )
     };
     let gold = mix(mix(GRANITE, IVORY, 0.8), GOLD, glide);
-    if app.in_building && entering >= CLOSING {
+    if depth >= CLOSING {
         let mut cut = vec![
             Span::styled("G R A P H", Style::new().fg(mix(GRANITE, NAVE, 0.2))),
             Span::styled("  ›  ", Style::new().fg(MORTAR)),
@@ -117,9 +121,17 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
             cut.drain(..2);
         }
         front.title(frame.buffer_mut(), field, cut);
-        draw_building(frame, inner, app, scene, &town, glide);
-        if entering < 1.0 {
-            let t = (entering - CLOSING) / (1.0 - CLOSING);
+        let piece = draw_building(frame, inner, app, scene, &town, glide);
+        if returning < 1.0 {
+            sink(
+                frame.buffer_mut(),
+                inner,
+                0.7 * (1.0 - ease_out_cubic(returning)),
+            );
+            page_home(frame.buffer_mut(), inner, piece, app, returning);
+        }
+        if depth < 1.0 {
+            let t = (depth - CLOSING) / (1.0 - CLOSING);
             sink(frame.buffer_mut(), inner, 1.0 - ease_out_cubic(t));
             let fading = mix(gold, NAVE, ease_out_cubic(t));
             let building = &town.buildings[chosen];
@@ -138,8 +150,16 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
             .then(|| town.places[app.anim.prev_selected].building)
             .filter(|&from| from != chosen);
         let spot = plan::draw(frame, inner, &town, &names, chosen, from, glide);
-        if app.in_building {
-            let t = ease_in_out(entering / CLOSING);
+        if returning < 1.0 {
+            sink(
+                frame.buffer_mut(),
+                inner,
+                0.7 * (1.0 - ease_out_cubic(returning)),
+            );
+            page_home(frame.buffer_mut(), inner, spot, app, returning);
+        }
+        if depth > 0.0 {
+            let t = ease_in_out(depth / CLOSING);
             sink(frame.buffer_mut(), inner, 0.9 * t);
             let building = &town.buildings[chosen];
             plan::approach(frame, inner, building, (spot, front_at), t, gold);
@@ -162,6 +182,57 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
 
 /// The share of going into a building spent closing in on it on the plan.
 const CLOSING: f32 = 0.55;
+
+/// The page of the note being written going back into its place `to`:
+/// shrinking from the whole of `area`, its words still on it, `t` of the
+/// way there.
+fn page_home(buf: &mut ratatui::buffer::Buffer, area: Rect, to: Rect, app: &App, t: f32) {
+    let e = ease_in_out(t);
+    let lerp = |a: u16, b: u16| (f32::from(a) + (f32::from(b) - f32::from(a)) * e).round() as u16;
+    let (left, top) = (lerp(area.x, to.x), lerp(area.y, to.y));
+    let right = lerp(area.right(), to.right()).max(left + 1);
+    let bottom = lerp(area.bottom(), to.bottom()).max(top + 1);
+    let page = Rect::new(left, top, right - left, bottom - top).intersection(area);
+    if page.is_empty() {
+        return;
+    }
+    let paper = mix(NAVE, MORTAR, 0.2 * (1.0 - e));
+    let edge = Style::new()
+        .fg(mix(mix(GRANITE, IVORY, 0.7), GOLD, e))
+        .bg(paper);
+    let (x0, y0, x1, y1) = (page.left(), page.top(), page.right() - 1, page.bottom() - 1);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let symbol = match (x, y) {
+                _ if x0 == x1 || y0 == y1 => "◆",
+                (x, y) if x == x0 && y == y0 => "┌",
+                (x, y) if x == x1 && y == y0 => "┐",
+                (x, y) if x == x0 && y == y1 => "└",
+                (x, y) if x == x1 && y == y1 => "┘",
+                (_, y) if y == y0 || y == y1 => "─",
+                (x, _) if x == x0 || x == x1 => "│",
+                _ => " ",
+            };
+            buf[(x, y)].set_symbol(symbol).set_style(edge);
+        }
+    }
+    // The title, then the words as far as they fit, fading as it shrinks.
+    let room = usize::from(page.width.saturating_sub(4));
+    if page.height < 3 || room == 0 {
+        return;
+    }
+    let title = Style::new().fg(mix(GOLD, NAVE, e * 0.6)).bg(paper).bold();
+    let words = Style::new()
+        .fg(mix(mix(GRANITE, IVORY, 0.5), NAVE, e * 0.8))
+        .bg(paper);
+    let note = &app.vault.notes[app.writing.min(app.vault.notes.len() - 1)];
+    let lines = std::iter::once((note.title.as_str(), title))
+        .chain(std::iter::once(("", words)))
+        .chain(app.editor.lines.iter().map(|line| (line.as_str(), words)));
+    for (row, (line, style)) in (y0 + 1..y1).zip(lines) {
+        buf.set_stringn(x0 + 2, row, line.replace('\t', "    "), room, style);
+    }
+}
 
 /// Sinks everything drawn in `area` toward the dark of the ground by `by`.
 fn sink(buf: &mut ratatui::buffer::Buffer, area: Rect, by: f32) {
@@ -263,7 +334,7 @@ fn building_legend(town: &Town, chosen: usize, width: u16) -> Vec<Span<'static>>
 /// The chosen note's building close up, its ground two rows from the bottom
 /// of `inner`, the chosen note's name beneath it; the camera keeps the
 /// chosen note in view, gliding (as `glide` runs to 1) when the choice
-/// moves within the building.
+/// moves within the building. Returns where the chosen piece stands.
 fn draw_building(
     frame: &mut Frame,
     inner: Rect,
@@ -271,7 +342,7 @@ fn draw_building(
     scene: &Scene,
     town: &Town,
     glide: f32,
-) {
+) -> Rect {
     let notes = app.vault.notes.len();
     let rows = i32::from(inner.height);
     let selected = app.selected.min(notes - 1);
@@ -395,6 +466,22 @@ fn draw_building(
             }
         }
     }
+
+    // Where the chosen piece stands, within its bay and storey.
+    let storey = town.places[selected].storey as i32;
+    let (x0, y0) = (
+        offset + x - graph::BAY / 2 + 1,
+        ground - (storey + 1) * STOREY_ROWS,
+    );
+    let (x0, y0) = (x0.clamp(0, view - 1), y0.clamp(0, rows - 1));
+    let x1 = (x0 + graph::BAY - 2).min(view);
+    let y1 = (y0 + STOREY_ROWS).min(rows);
+    Rect::new(
+        inner.x + x0 as u16,
+        inner.y + y0 as u16,
+        (x1 - x0).max(1) as u16,
+        (y1 - y0).max(1) as u16,
+    )
 }
 
 /// The chosen building: what it is, where its roads lead, and its notes.

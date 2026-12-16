@@ -405,6 +405,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
                 ("^S", "save"),
                 ("^P", "preview"),
                 ("^G", "graph"),
+                ("^B", "building"),
                 (":q", "home"),
                 ("?", "help"),
             ],
@@ -725,6 +726,26 @@ mod tests {
             let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
             terminal.draw(|frame| draw(frame, &app)).unwrap();
             dump(&terminal, &format!("TownEnter{step}-160x40"));
+        }
+        // Coming out of it again; and the page of its portal, opened, going
+        // back into its place.
+        app.anim.enter_at = None;
+        app.writing = app.selected;
+        app.editor = crate::editor::Editor::new(&app.vault.read_body(app.selected).unwrap());
+        for (what, inside, ms) in [
+            ("Leave", false, crate::ENTER_MS),
+            ("Back", true, crate::BACK_MS),
+        ] {
+            app.in_building = inside;
+            for step in [2, 5, 8] {
+                let ago = std::time::Duration::from_millis(ms * step / 10);
+                let at = std::time::Instant::now().checked_sub(ago);
+                (app.anim.leave_at, app.anim.back_at) =
+                    if inside { (None, at) } else { (at, None) };
+                let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
+                terminal.draw(|frame| draw(frame, &app)).unwrap();
+                dump(&terminal, &format!("Town{what}{step}-160x40"));
+            }
         }
     }
 

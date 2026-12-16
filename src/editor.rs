@@ -23,6 +23,8 @@ pub enum EditorAction {
     SaveQuit,
     Search(String),
     Graph,
+    /// Back to the Graph, into the building the note stands in.
+    Building,
     Home,
     TogglePreview,
     NewNote,
@@ -354,6 +356,7 @@ impl Editor {
                     "q!" => Some(EditorAction::ForceQuit),
                     "wq" | "x" => Some(EditorAction::SaveQuit),
                     "graph" | "g" => Some(EditorAction::Graph),
+                    "building" | "b" => Some(EditorAction::Building),
                     "home" => Some(EditorAction::Home),
                     "preview" => Some(EditorAction::TogglePreview),
                     "new" => Some(EditorAction::NewNote),

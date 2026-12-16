@@ -61,8 +61,12 @@ pub(crate) struct Anim {
     pub select_at: Option<Instant>,
     pub prev_selected: usize,
     pub saved_at: Option<Instant>,
-    /// When the Graph screen last went into a building from the town plan.
+    /// When the Graph screen last went into a building from the town plan,
+    /// and last came out of one onto it.
     pub enter_at: Option<Instant>,
+    pub leave_at: Option<Instant>,
+    /// When the page being written last went back into its building.
+    pub back_at: Option<Instant>,
     /// Recently typed characters `(row, col, when)`; they glow while the ink dries.
     pub ink: Vec<(usize, usize, Instant)>,
 }
@@ -73,6 +77,7 @@ pub(crate) const MODE_MS: u64 = 260;
 pub(crate) const SELECT_MS: u64 = 520;
 pub(crate) const SAVE_MS: u64 = 900;
 pub(crate) const ENTER_MS: u64 = 640;
+pub(crate) const BACK_MS: u64 = 560;
 pub(crate) const INK_MS: u64 = 700;
 pub(crate) const AUTOSAVE_MS: u64 = 650;
 
@@ -187,6 +192,8 @@ impl App {
                 prev_selected: 0,
                 saved_at: None,
                 enter_at: None,
+                leave_at: None,
+                back_at: None,
                 ink: Vec::new(),
             },
             status,
@@ -868,6 +875,39 @@ mod tests {
         app.handle_key(key(KeyCode::Esc)).unwrap();
         assert_eq!(app.screen, Screen::Cloister);
         assert!(!app.in_building);
+    }
+
+    #[test]
+    fn the_page_goes_back_into_its_building() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
+        let mut app = App::new(Vault::open(root).unwrap(), false);
+        let town = app.town();
+        let note = *town.buildings[0].notes.last().unwrap();
+        app.open_note(note).unwrap();
+        // Ctrl+B: into the building the note stands in, the note chosen;
+        // the page goes back into it rather than the Graph opening anew.
+        let ctrl_b = KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL);
+        app.handle_key(ctrl_b).unwrap();
+        assert_eq!(
+            (app.screen, app.in_building, app.selected),
+            (Screen::Cloister, true, note)
+        );
+        assert!(app.anim.back_at.is_some() && app.anim.enter_at.is_none());
+        // Esc comes out of it onto the plan.
+        app.handle_key(key(KeyCode::Esc)).unwrap();
+        assert!(!app.in_building && app.anim.leave_at.is_some());
+        // `:b` does the same; a note with no links goes to its figure.
+        let alone = town.buildings.iter().find(|b| b.style.is_none());
+        let alone = alone.unwrap().hub;
+        app.open_note(alone).unwrap();
+        for ch in ":b".chars() {
+            app.handle_key(key(KeyCode::Char(ch))).unwrap();
+        }
+        app.handle_key(key(KeyCode::Enter)).unwrap();
+        assert_eq!(
+            (app.screen, app.in_building, app.selected),
+            (Screen::Cloister, false, alone)
+        );
     }
 
     #[test]

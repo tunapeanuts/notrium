@@ -399,6 +399,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
                 ("v  d", "select · delete selection"),
                 ("^S ^P ^G", "save · preview · graph"),
                 (":q  ^O", "back to Home to choose another note"),
+                (":b  ^B", "back into this note's building in the Graph"),
                 ("↵", "lists and quotes carry on · twice ends the list"),
                 ("Tab ⇧Tab", "nest a list item · bring it back out"),
                 (
