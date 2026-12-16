@@ -25,7 +25,7 @@ use super::{
     braille::Braille,
     chips,
     facade::Facade,
-    mont_line,
+    mark_line,
     ornament::{self, CROWN_ROWS, Ink, Pen, Piece, SPAN},
     plan, spaced, truncate,
 };
@@ -62,7 +62,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
         front.name(buf, field, "Graph");
         frame.render_widget(
             Paragraph::new(vec![
-                mont_line(),
+                mark_line(app.theme),
                 Line::default(),
                 Line::from("No notes yet: nothing to build with.".fg(GRANITE)),
                 Line::from(chips(&[("n", "make the first note")])),

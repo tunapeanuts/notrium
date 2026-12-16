@@ -352,7 +352,7 @@ fn main() -> io::Result<()> {
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             println!(
-                "notrium 0.1.0\n\nUsage: notrium [VAULT_DIR] [--no-motion] [--theme stone|chapelle]\n       notrium --import SOURCE_VAULT NEW_DESTINATION\n\nOpen a local folder of Markdown notes. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes."
+                "notrium 0.1.0\n\nUsage: notrium [VAULT_DIR] [--no-motion] [--theme stone|edinburgh]\n       notrium --import SOURCE_VAULT NEW_DESTINATION\n\nOpen a local folder of Markdown notes. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes."
             );
             return Ok(());
         } else if arg == "--no-motion" {
@@ -361,14 +361,14 @@ fn main() -> io::Result<()> {
             let value = args.next().ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--theme needs stone or chapelle",
+                    "--theme needs stone or edinburgh",
                 )
             })?;
             theme_override = ThemeId::parse(&value.to_string_lossy());
             if theme_override.is_none() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "Unknown theme; use stone or chapelle",
+                    "Unknown theme; use stone or edinburgh",
                 ));
             }
         } else if arg.to_string_lossy().starts_with('-') {
@@ -440,8 +440,8 @@ mod tests {
         assert!(!Rc::ptr_eq(&first, &app.preview_page(60, None)));
         app.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL))
             .unwrap();
-        assert_eq!(app.theme, ThemeId::SainteChapelle);
-        assert_eq!(ThemeId::load(&path), ThemeId::SainteChapelle);
+        assert_eq!(app.theme, ThemeId::Edinburgh);
+        assert_eq!(ThemeId::load(&path), ThemeId::Edinburgh);
         fs::remove_dir_all(path).unwrap();
     }
 
@@ -465,7 +465,7 @@ mod tests {
         app.handle_key(key(KeyCode::Char('x'))).unwrap();
         assert!(!Rc::ptr_eq(&first, &app.source_visible_line(0, 0, 20)));
         assert_eq!(app.editor_words(), vault::word_count(&app.editor.body()));
-        app.theme = ThemeId::SainteChapelle;
+        app.theme = ThemeId::Edinburgh;
         let themed = app.source_visible_line(0, 0, 20);
         assert!(Rc::ptr_eq(&themed, &app.source_visible_line(0, 0, 20)));
         fs::remove_dir_all(path).unwrap();
@@ -660,8 +660,8 @@ mod tests {
                     .map(str::to_string)
             });
         let mut app = App::new(vault, false);
-        if env::var("NOTRIUM_BENCH_THEME").as_deref() == Ok("chapelle") {
-            app.theme = ThemeId::SainteChapelle;
+        if env::var("NOTRIUM_BENCH_THEME").as_deref() == Ok("edinburgh") {
+            app.theme = ThemeId::Edinburgh;
         }
         let start = Instant::now();
         for _ in 0..30 {

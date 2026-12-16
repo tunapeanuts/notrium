@@ -7,7 +7,7 @@
 //! on the spire catching the evening. The ground is near black, the greys
 //! only faintly warm (neither blue nor brown), and nothing is paper white.
 
-use std::{collections::HashMap, fs, io, path::Path};
+use std::{cell::RefCell, collections::HashMap, fs, io, path::Path};
 
 use ratatui::{buffer::Buffer, layout::Rect, style::Color};
 
@@ -16,29 +16,31 @@ use ratatui::{buffer::Buffer, layout::Rect, style::Color};
 pub enum ThemeId {
     #[default]
     Stone,
-    SainteChapelle,
+    /// Edinburgh at the end of a summer evening: honey sandstone, the black
+    /// crag under the castle, slate roofs and the blue of the saltire.
+    Edinburgh,
 }
 
 impl ThemeId {
     pub fn name(self) -> &'static str {
         match self {
             Self::Stone => "stone",
-            Self::SainteChapelle => "chapelle",
+            Self::Edinburgh => "edinburgh",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "stone" => Some(Self::Stone),
-            "chapelle" | "sainte-chapelle" => Some(Self::SainteChapelle),
+            "edinburgh" => Some(Self::Edinburgh),
             _ => None,
         }
     }
 
     pub fn next(self) -> Self {
         match self {
-            Self::Stone => Self::SainteChapelle,
-            Self::SainteChapelle => Self::Stone,
+            Self::Stone => Self::Edinburgh,
+            Self::Edinburgh => Self::Stone,
         }
     }
 
@@ -56,49 +58,81 @@ impl ThemeId {
     }
 
     /// Map the existing semantic stone colours to the chosen palette after
-    /// rendering. The geometry is shared; the backdrop is selected separately.
+    /// rendering. The geometry is shared; the backdrop is selected separately,
+    /// and a backdrop painted in its own colours keeps them.
     pub fn colorize(self, buffer: &mut Buffer, area: Rect) {
-        if self == Self::Stone {
-            return;
-        }
+        let painted = PAINTED.with_borrow_mut(std::mem::take);
+        let palette = match self {
+            Self::Stone => return,
+            Self::Edinburgh => &EDINBURGH,
+        };
         let mut mapped = HashMap::new();
         for y in area.top()..area.bottom() {
             for x in area.left()..area.right() {
                 if let Some(cell) = buffer.cell_mut((x, y)) {
+                    if painted.get(&(x, y)) == Some(&(cell.fg, cell.bg)) {
+                        continue;
+                    }
                     cell.fg = *mapped
                         .entry(cell.fg)
-                        .or_insert_with(|| chapel_color(cell.fg));
+                        .or_insert_with(|| recolor(palette, cell.fg));
                     cell.bg = *mapped
                         .entry(cell.bg)
-                        .or_insert_with(|| chapel_color(cell.bg));
+                        .or_insert_with(|| recolor(palette, cell.bg));
                 }
             }
         }
     }
 }
 
-const CHAPELLE: [(Color, Color); 13] = [
-    (SHADOW, Color::Rgb(16, 16, 28)),
-    (NAVE, Color::Rgb(22, 22, 40)),
-    (APSE, Color::Rgb(34, 35, 59)),
-    (MORTAR, Color::Rgb(72, 78, 116)),
-    (GRANITE, Color::Rgb(150, 155, 188)),
-    (IVORY, Color::Rgb(244, 236, 216)),
-    (TAWNY, Color::Rgb(167, 139, 250)),
-    (GOLD, Color::Rgb(242, 198, 109)),
-    (SLATE, Color::Rgb(65, 105, 225)),
-    (SEA, Color::Rgb(53, 201, 154)),
-    (SAND, Color::Rgb(196, 169, 119)),
-    (RUST, Color::Rgb(230, 57, 104)),
-    (RUBRIC, Color::Rgb(230, 93, 135)),
+thread_local! {
+    /// Cells a backdrop has painted in their final colours for this frame,
+    /// with those colours.
+    static PAINTED: RefCell<HashMap<(u16, u16), (Color, Color)>> = RefCell::new(HashMap::new());
+}
+
+/// Marks the cells of `area` as painted by a backdrop in their final
+/// colours: the palette leaves them as they are, unless something is drawn
+/// over them before the frame is done.
+pub fn keep_painted(buffer: &Buffer, area: Rect) {
+    PAINTED.with_borrow_mut(|painted| {
+        for y in area.top()..area.bottom() {
+            for x in area.left()..area.right() {
+                if let Some(cell) = buffer.cell((x, y)) {
+                    painted.insert((x, y), (cell.fg, cell.bg));
+                }
+            }
+        }
+    });
+}
+
+/// The stone palette as Edinburgh has it: a dark ground with the blue of
+/// the late evening in it, honey sandstone for the accents, the low sun for
+/// gold, the saltire's blue and the green of the gardens, muted.
+const EDINBURGH: [(Color, Color); 13] = [
+    (SHADOW, Color::Rgb(15, 17, 21)),
+    (NAVE, Color::Rgb(21, 24, 30)),
+    (APSE, Color::Rgb(34, 38, 46)),
+    (MORTAR, Color::Rgb(74, 80, 92)),
+    (GRANITE, Color::Rgb(158, 151, 140)),
+    (IVORY, Color::Rgb(232, 224, 206)),
+    (TAWNY, Color::Rgb(204, 168, 116)),
+    (GOLD, Color::Rgb(230, 184, 104)),
+    (SLATE, Color::Rgb(116, 144, 180)),
+    (SEA, Color::Rgb(118, 160, 118)),
+    (SAND, Color::Rgb(198, 168, 126)),
+    (RUST, Color::Rgb(184, 88, 74)),
+    (RUBRIC, Color::Rgb(202, 114, 98)),
 ];
 
-fn chapel_color(color: Color) -> Color {
+/// A colour moved from the stone palette to `palette`: by its nearest
+/// colour there, keeping most of how far it lies from it.
+fn recolor(palette: &[(Color, Color)], color: Color) -> Color {
     let Color::Rgb(r, g, b) = color else {
         return color;
     };
     let mut best = None;
-    for (source, target) in CHAPELLE {
+    for &(source, target) in palette {
         let Color::Rgb(sr, sg, sb) = source else {
             continue;
         };
@@ -181,13 +215,30 @@ mod tests {
         let mut buffer = Buffer::empty(Rect::new(0, 0, 2, 1));
         buffer.cell_mut((0, 0)).unwrap().set_fg(SHADOW);
         buffer.cell_mut((1, 0)).unwrap().set_fg(SEA);
-        ThemeId::SainteChapelle.colorize(&mut buffer, Rect::new(0, 0, 2, 1));
-        assert_eq!(buffer[(0, 0)].fg, Color::Rgb(16, 16, 28));
-        assert_eq!(buffer[(1, 0)].fg, Color::Rgb(53, 201, 154));
+        ThemeId::Edinburgh.colorize(&mut buffer, Rect::new(0, 0, 2, 1));
+        assert_eq!(buffer[(0, 0)].fg, Color::Rgb(15, 17, 21));
+        assert_eq!(buffer[(1, 0)].fg, Color::Rgb(118, 160, 118));
         let path = std::env::temp_dir().join(format!("notrium-theme-test-{}", std::process::id()));
-        ThemeId::SainteChapelle.save(&path).unwrap();
-        assert_eq!(ThemeId::load(&path), ThemeId::SainteChapelle);
+        ThemeId::Edinburgh.save(&path).unwrap();
+        assert_eq!(ThemeId::load(&path), ThemeId::Edinburgh);
+        // A vault left on the theme that was retired opens in stone.
+        std::fs::write(path.join(".notrium/theme"), "chapelle").unwrap();
+        assert_eq!(ThemeId::load(&path), ThemeId::Stone);
         std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn a_painted_backdrop_keeps_its_own_colours() {
+        let area = Rect::new(0, 0, 2, 1);
+        let mut buffer = Buffer::empty(area);
+        buffer[(0, 0)].set_bg(Color::Rgb(46, 74, 114));
+        buffer[(1, 0)].set_bg(Color::Rgb(46, 74, 114));
+        keep_painted(&buffer, area);
+        // Drawn over after: the palette takes it.
+        buffer[(1, 0)].set_bg(NAVE);
+        ThemeId::Edinburgh.colorize(&mut buffer, area);
+        assert_eq!(buffer[(0, 0)].bg, Color::Rgb(46, 74, 114));
+        assert_eq!(buffer[(1, 0)].bg, Color::Rgb(21, 24, 30));
     }
 
     #[test]

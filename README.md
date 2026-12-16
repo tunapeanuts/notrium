@@ -21,7 +21,7 @@ cargo run --release
 ```bash
 cargo run --release -- ~/Documents/notes
 cargo run --release -- ~/Documents/notes --no-motion
-cargo run --release -- ~/Documents/notes --theme chapelle
+cargo run --release -- ~/Documents/notes --theme edinburgh
 ```
 
 実行ファイルは `target/release/notrium` です。ターミナルは 43 × 14 以上を推奨します。
@@ -71,7 +71,7 @@ Home と Graph の画面では `1` `2` `3` で上部のタブ（Home・Editor・
 
 ## テーマ
 
-石と海の `stone`、ステンドグラスをモチーフにした `chapelle` を切り替えられます。Home と Graph では `t`、どの画面でも `Ctrl+T` を押します。選択は保管庫の `.notrium/theme` に保存されます。起動時だけ指定したい場合は `--theme stone` または `--theme chapelle` を使います。背景意匠と配色はテーマごとに切り替わり、Markdown ファイルの内容には影響しません。
+モンサンミッシェルと海の `stone`、夕暮れのエディンバラ城と旧市街の `edinburgh` を切り替えられます。Home と Graph では `t`、どの画面でも `Ctrl+T` を押します。選択は保管庫の `.notrium/theme` に保存されます。起動時だけ指定したい場合は `--theme stone` または `--theme edinburgh` を使います。背景意匠と配色、左上のロゴはテーマごとに切り替わり、Markdown ファイルの内容には影響しません。`edinburgh` の Home には、黒い岩山の上の城、足元の庭園の木々とゴシックの尖塔、右手前の時計塔、その下に広がる砂岩の町並みが夕日の中に描かれます。町は日陰に沈み、ところどころの窓に明かりが灯ります。時計塔の時計は今の時刻を指し、城の旗が風に揺れます。Editor では、左下に城と岩山、右に時計塔が淡い線で描かれます。
 
 ## 動き
 

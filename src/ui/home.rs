@@ -11,7 +11,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::{Scene, bay, chips, glass, pane, relative_time, truncate};
+use super::{Scene, bay, chips, edinburgh, pane, relative_time, truncate};
 use crate::{
     App, calendar,
     theme::{APSE, GRANITE, IVORY, MORTAR, NAVE, TAWNY, ThemeId, mix},
@@ -52,10 +52,9 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     let panels = if scenic {
         let free = area.height - height;
         let horizon = free * 11 / 20;
-        if app.theme == ThemeId::Stone {
-            bay::panorama(frame, area, horizon, app.anim.clock);
-        } else {
-            glass::draw(frame, area, app.anim.clock, true);
+        match app.theme {
+            ThemeId::Stone => bay::panorama(frame, area, horizon, app.anim.clock),
+            ThemeId::Edinburgh => edinburgh::panorama(frame, area, horizon, app.anim.clock),
         }
         Rect::new(
             area.x + (area.width - width) / 2,
@@ -64,9 +63,6 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
             height,
         )
     } else {
-        if app.theme == ThemeId::SainteChapelle {
-            glass::draw(frame, area, app.anim.clock, true);
-        }
         area.centered(Constraint::Length(width), Constraint::Length(height))
     };
 

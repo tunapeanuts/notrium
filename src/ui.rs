@@ -4,8 +4,8 @@
 mod bay;
 mod braille;
 mod cloister;
+mod edinburgh;
 mod facade;
-mod glass;
 mod home;
 pub(crate) mod markdown;
 mod math;
@@ -34,8 +34,8 @@ use crate::{
     editor::Mode,
     fx,
     theme::{
-        GOLD, GRANITE, IVORY, MORTAR, NAVE, RUBRIC, SAND, SEA, SHADOW, SLATE, TAWNY, ease_in_out,
-        ease_out_cubic, mix,
+        GOLD, GRANITE, IVORY, MORTAR, NAVE, RUBRIC, SAND, SEA, SHADOW, SLATE, TAWNY, ThemeId,
+        ease_in_out, ease_out_cubic, mix,
     },
 };
 
@@ -73,7 +73,7 @@ pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
     let area = frame.area();
     frame.render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
-        draw_small(frame, area);
+        draw_small(frame, area, app.theme);
         app.theme.colorize(frame.buffer_mut(), area);
         return ViewMetrics::default();
     }
@@ -121,16 +121,29 @@ const MONT: [&str; 4] = [
     "############",
 ];
 
-/// The mark as one row of Braille cells.
-pub fn mont() -> String {
+/// Edinburgh Castle the same way: the flag over the palace, its turrets
+/// and walls, and the crag beneath.
+const CASTLE: [&str; 4] = [
+    "......#.....",
+    "..#.#####.#.",
+    ".##########.",
+    "############",
+];
+
+/// The theme's mark as one row of Braille cells.
+pub fn mark(theme: ThemeId) -> String {
+    let rows = match theme {
+        ThemeId::Stone => MONT,
+        ThemeId::Edinburgh => CASTLE,
+    };
     // Dot bits of a Braille cell, by (column, row) within the cell.
     const BITS: [[u32; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
-    (0..MONT[0].len() / 2)
+    (0..rows[0].len() / 2)
         .map(|cell| {
             let mut bits = 0;
             for (dx, column) in BITS.iter().enumerate() {
                 for (dy, bit) in column.iter().enumerate() {
-                    if MONT[dy].as_bytes()[cell * 2 + dx] == b'#' {
+                    if rows[dy].as_bytes()[cell * 2 + dx] == b'#' {
                         bits |= bit;
                     }
                 }
@@ -143,10 +156,10 @@ pub fn mont() -> String {
 /// The mark coloured like the Mount on the home screen at dusk: the walls
 /// lit from the left in warm stone, the far side of the spire falling into
 /// blue-grey shade. It holds still: no light passes over it.
-fn mont_spans() -> Vec<Span<'static>> {
+fn mark_spans(theme: ThemeId) -> Vec<Span<'static>> {
     let lit = mix(mix(SAND, GOLD, 0.3), IVORY, 0.3);
     let shade = mix(mix(SLATE, GRANITE, 0.35), IVORY, 0.05);
-    let cells: Vec<char> = mont().chars().collect();
+    let cells: Vec<char> = mark(theme).chars().collect();
     let last = cells.len().saturating_sub(1).max(1) as f32;
     cells
         .into_iter()
@@ -158,16 +171,16 @@ fn mont_spans() -> Vec<Span<'static>> {
         .collect()
 }
 
-pub fn mont_line() -> Line<'static> {
-    Line::from(mont_spans())
+pub fn mark_line(theme: ThemeId) -> Line<'static> {
+    Line::from(mark_spans(theme))
 }
 
 /// The mount and the name in bold capitals, set close. The name is
 /// coloured like the evening sky over the bay on the home screen: the
 /// blue-grey overhead on the left, warming to the rose of the horizon on the
 /// right. It holds still.
-fn brand_line() -> Line<'static> {
-    let mut spans = mont_spans();
+fn brand_line(theme: ThemeId) -> Line<'static> {
+    let mut spans = mark_spans(theme);
     spans.push(Span::raw(" "));
     let sky = mix(mix(SLATE, SEA, 0.3), IVORY, 0.42);
     let glow = mix(mix(TAWNY, RUBRIC, 0.45), IVORY, 0.12);
@@ -188,9 +201,9 @@ fn header_height(_area: Rect) -> u16 {
     2
 }
 
-fn draw_small(frame: &mut Frame, area: Rect) {
+fn draw_small(frame: &mut Frame, area: Rect, theme: ThemeId) {
     let text = vec![
-        brand_line(),
+        brand_line(theme),
         Line::default(),
         Line::from(format!("Enlarge to {MIN_WIDTH} × {MIN_HEIGHT}").fg(GRANITE)),
     ];
@@ -215,7 +228,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         Constraint::Fill(1),
         Constraint::Length(1),
     ]));
-    let brand = brand_line();
+    let brand = brand_line(app.theme);
     let brand_width = brand.width() as u16 + 3;
     frame.render_widget(
         brand,
@@ -586,13 +599,13 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
         terminal.draw(|frame| draw(frame, &app)).unwrap();
         let stone = terminal.backend().buffer().clone();
-        app.theme = crate::theme::ThemeId::SainteChapelle;
+        app.theme = crate::theme::ThemeId::Edinburgh;
         terminal.draw(|frame| draw(frame, &app)).unwrap();
-        let glass = terminal.backend().buffer();
-        assert_ne!(stone, *glass);
-        assert_eq!(glass[(0, 0)].bg, Color::Rgb(16, 16, 28));
+        let edinburgh = terminal.backend().buffer();
+        assert_ne!(stone, *edinburgh);
+        assert_eq!(edinburgh[(0, 0)].bg, Color::Rgb(15, 17, 21));
         if std::env::var_os("NOTRIUM_SNAPSHOT").is_some() {
-            println!("chapelle 100x30\n{}", snapshot(&terminal));
+            println!("edinburgh 100x30\n{}", snapshot(&terminal));
         }
     }
 
@@ -757,6 +770,12 @@ mod tests {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
         let mut app = App::new(Vault::open(root).unwrap(), true);
         app.anim.clock = 7.4;
+        if let Some(theme) = std::env::var("NOTRIUM_DUMP_THEME")
+            .ok()
+            .and_then(|name| crate::theme::ThemeId::parse(&name))
+        {
+            app.theme = theme;
+        }
         let centre = app
             .vault
             .notes
