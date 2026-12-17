@@ -422,7 +422,7 @@ fn animations_render_mid_flight() {
 }
 
 #[test]
-fn long_unicode_line_scrolls_with_the_cursor() {
+fn a_long_line_wraps_onto_the_rows_below() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), false);
     app.view.screen = Screen::Scriptorium;
@@ -431,19 +431,19 @@ fn long_unicode_line_scrolls_with_the_cursor() {
 
     let mut terminal = Terminal::new(TestBackend::new(43, 14)).unwrap();
     terminal.draw(|frame| draw(frame, &app)).unwrap();
-    let cursor = terminal.backend().cursor_position();
-    assert_eq!(terminal.backend().buffer()[cursor].symbol(), "終");
-    let text_right = cursor.x + 2;
+    let end = terminal.backend().cursor_position();
+    assert_eq!(terminal.backend().buffer()[end].symbol(), "終");
 
     app.editor.col = 0;
     terminal.draw(|frame| draw(frame, &app)).unwrap();
     let start = terminal.backend().cursor_position();
-    assert_eq!(start.y, cursor.y);
     assert_eq!(terminal.backend().buffer()[start].symbol(), "a");
-    // The whole line scrolls back; the visible text spans the same pane.
-    assert!(text_right > start.x + 30);
-    assert_eq!(
-        terminal.backend().buffer()[(text_right - 1, start.y)].symbol(),
-        "a"
-    );
+    // The line goes on below where it began, and none of it is cut off.
+    assert!(end.y > start.y);
+    let buffer = terminal.backend().buffer();
+    let shown = (start.y..=end.y)
+        .flat_map(|y| (0..buffer.area.width).map(move |x| (x, y)))
+        .filter(|&cell| buffer[cell].symbol() == "a")
+        .count();
+    assert_eq!(shown, 50);
 }

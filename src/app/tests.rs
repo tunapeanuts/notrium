@@ -59,8 +59,8 @@ fn source_cache_and_view_metrics_follow_edits_without_render_side_effects() {
     let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
     let index = app.vault.create_note("Page").unwrap();
     app.open_note(index).unwrap();
-    let first = app.source_visible_line(0, 0, 20);
-    assert!(Rc::ptr_eq(&first, &app.source_visible_line(0, 0, 20)));
+    let first = app.source_rows(0, 20);
+    assert!(Rc::ptr_eq(&first, &app.source_rows(0, 20)));
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
     let mut metrics = ui::ViewMetrics::default();
     terminal
@@ -70,11 +70,11 @@ fn source_cache_and_view_metrics_follow_edits_without_render_side_effects() {
     assert_eq!(app.view.view_rows, 12);
     app.handle_key(key(KeyCode::Char('i'))).unwrap();
     app.handle_key(key(KeyCode::Char('x'))).unwrap();
-    assert!(!Rc::ptr_eq(&first, &app.source_visible_line(0, 0, 20)));
+    assert!(!Rc::ptr_eq(&first, &app.source_rows(0, 20)));
     assert_eq!(app.editor_words(), vault::word_count(&app.editor.body()));
     app.view.theme = ThemeId::Edinburgh;
-    let themed = app.source_visible_line(0, 0, 20);
-    assert!(Rc::ptr_eq(&themed, &app.source_visible_line(0, 0, 20)));
+    let themed = app.source_rows(0, 20);
+    assert!(Rc::ptr_eq(&themed, &app.source_rows(0, 20)));
     fs::remove_dir_all(path).unwrap();
 }
 
@@ -337,6 +337,32 @@ fn perf_smoke_thousand_notes() {
     eprintln!(
         "notes={count} links={link_shape} body_kb={body_kb} each_kb={each_kb} long_line_kb={long_line_kb} preview={benchmark_preview} cached_body_bytes={cached_body_bytes} resident={resident_kb:?} open={open:?} link_index={link_index:?} town_build={town_build:?} search={search:?} frames={frames:?}"
     );
+    fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn the_page_scrolls_by_the_rows_long_lines_wrap_onto() {
+    let path = env::temp_dir().join(format!("notrium-wrap-test-{}", std::process::id()));
+    let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
+    let index = app.vault.create_note("Page").unwrap();
+    app.open_note(index).unwrap();
+    // Ten lines of 25 cells, each set in three rows of a page 10 cells wide.
+    app.editor.lines = vec!["a".repeat(25); 10];
+    app.view.view_rows = 5;
+    app.view.view_width = 10;
+    app.handle_key(key(KeyCode::Char('G'))).unwrap();
+    // The last line's first row is at the foot of the page, under the line before.
+    assert_eq!(app.editor.scroll, 8);
+    app.handle_key(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT))
+        .unwrap();
+    assert_eq!(app.editor.mode, Mode::Insert);
+    assert_eq!(app.editor.col, 25);
+    // The end of the line is on its third row, so the line before goes up.
+    assert_eq!(app.editor.scroll, 9);
+    app.handle_key(key(KeyCode::Esc)).unwrap();
+    app.handle_key(key(KeyCode::Char('g'))).unwrap();
+    app.handle_key(key(KeyCode::Char('g'))).unwrap();
+    assert_eq!(app.editor.scroll, 0);
     fs::remove_dir_all(path).unwrap();
 }
 

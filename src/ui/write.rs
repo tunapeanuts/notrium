@@ -32,14 +32,21 @@ const MEASURE: u16 = 100;
 const SELECTION: Color = Color::Rgb(64, 60, 53);
 const LINE_NUMBER: Color = Color::Rgb(84, 80, 75);
 
-/// Styled, clipped source rows for the current editor revision and palette.
+/// One source line set in display rows: where each row begins, as a char
+/// index into the line, and the styled text of each row.
+pub(crate) struct Wrapped {
+    pub starts: Vec<usize>,
+    pub rows: Vec<Line<'static>>,
+}
+
+/// Styled, wrapped source lines for the current editor revision and palette.
 #[derive(Default)]
 pub(crate) struct SourceCache {
     revision: u64,
     theme: Option<ThemeId>,
     writing: usize,
     flags: Vec<bool>,
-    rows: HashMap<(usize, usize, usize), Rc<Line<'static>>>,
+    rows: HashMap<(usize, usize), Rc<Wrapped>>,
 }
 
 impl SourceCache {
@@ -54,9 +61,8 @@ impl SourceCache {
         writing: usize,
         theme: ThemeId,
         row: usize,
-        horizontal: usize,
         width: usize,
-    ) -> Rc<Line<'static>> {
+    ) -> Rc<Wrapped> {
         if self.revision != editor.revision
             || self.theme != Some(theme)
             || self.writing != writing
@@ -68,24 +74,29 @@ impl SourceCache {
             self.flags = markdown::code_flags(&editor.lines);
             self.rows.clear();
         }
-        let key = (row, horizontal, width);
-        if let Some(line) = self.rows.get(&key) {
-            return Rc::clone(line);
+        let key = (row, width);
+        if let Some(wrapped) = self.rows.get(&key) {
+            return Rc::clone(wrapped);
         }
-        let line = Rc::new(visible_line(
-            markdown::source_line(&editor.lines[row], self.flags[row]),
-            horizontal,
-            width,
-        ));
+        let text = &editor.lines[row];
+        let styled = markdown::source_line(text, self.flags[row]);
+        let starts = wrap_starts(text, width);
+        let rows = starts
+            .iter()
+            .enumerate()
+            .map(|(k, &from)| slice(&styled, from, starts.get(k + 1).copied()))
+            .collect();
+        let wrapped = Rc::new(Wrapped { starts, rows });
         if self.rows.len() >= 256 {
             self.rows.clear();
         }
-        self.rows.insert(key, Rc::clone(&line));
-        line
+        self.rows.insert(key, Rc::clone(&wrapped));
+        wrapped
     }
 }
 
-pub fn draw(frame: &mut Frame, area: Rect, app: &App) -> usize {
+/// Draws the editor screen and returns the page's text rows and width.
+pub fn draw(frame: &mut Frame, area: Rect, app: &App) -> (usize, usize) {
     let front = Facade::new(area);
     // The tree of notes, when it is open, has a bay of its own on the left.
     let (tree, bays) = if app.view.files.open {
@@ -134,11 +145,46 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) -> usize {
         front.name(frame.buffer_mut(), tree, &vault);
         files::draw(frame, front.inner(tree, 1), app);
     }
+    // The cursor stays on the page whatever width the page was given, and
+    // the preview follows the line the page begins with.
+    let page = Page::new(&front, nave);
+    let (top, skip) = page.map_or((app.editor.scroll, 0), |page| {
+        fit_scroll(
+            app,
+            app.editor.scroll,
+            usize::from(page.text.height),
+            usize::from(page.text.width),
+        )
+    });
     if let Some(preview) = preview {
         front.name(frame.buffer_mut(), preview, "Preview");
-        draw_preview(frame, front.inner(preview, 2), app);
+        draw_preview(frame, front.inner(preview, 2), app, top);
     }
-    draw_page(frame, nave, &front, app)
+    draw_page(frame, nave, &front, app, page, (top, skip))
+}
+
+/// Where the page sets its text: a readable measure, centred in the nave,
+/// with the line numbers in a gutter to its left.
+#[derive(Clone, Copy)]
+struct Page {
+    inner: Rect,
+    left: u16,
+    text: Rect,
+}
+
+impl Page {
+    fn new(front: &Facade, nave: Rect) -> Option<Self> {
+        let inner = front.inner(nave, 1);
+        let span = inner.width.min(GUTTER + MEASURE + 1);
+        if span < 8 || inner.height == 0 {
+            return None;
+        }
+        let left = inner.x + (inner.width - span) / 2;
+        // One cell is left after the text for the cursor at the end of a
+        // full row.
+        let text = Rect::new(left + GUTTER, inner.y, span - GUTTER - 1, inner.height);
+        Some(Self { inner, left, text })
+    }
 }
 
 /// Only the thumb: the column beside it already draws the line.
@@ -151,7 +197,14 @@ fn thin_scrollbar(color: Color) -> Scrollbar<'static> {
         .thumb_style(Style::new().fg(color))
 }
 
-fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) -> usize {
+fn draw_page(
+    frame: &mut Frame,
+    nave: Rect,
+    front: &Facade,
+    app: &App,
+    page: Option<Page>,
+    (top, skip): (usize, usize),
+) -> (usize, usize) {
     let accent = live_mode_color(app);
     let Some(note) = app.vault.notes.get(app.view.writing) else {
         frame.render_widget(
@@ -163,7 +216,7 @@ fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) -> usize 
             .centered(),
             front.inner(nave, 1),
         );
-        return 0;
+        return (0, 0);
     };
 
     let words = app.editor_words();
@@ -185,103 +238,122 @@ fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) -> usize 
         ],
     );
 
-    // The text column keeps a readable measure and stands centred in the nave.
-    let inner = front.inner(nave, 1);
-    let span = inner.width.min(GUTTER + MEASURE + 1);
-    let left = inner.x + (inner.width - span) / 2;
-    if span < 8 || inner.height == 0 {
-        return 0;
-    }
-    let view_rows = usize::from(inner.height);
-    let text = Rect::new(left + GUTTER, inner.y, span - GUTTER - 1, inner.height);
-    let content_width = usize::from(text.width);
-    let horizontal = app
-        .editor
-        .lines
-        .get(app.editor.row)
-        .map(|line| horizontal_scroll(line, app.editor.col, content_width))
-        .unwrap_or(0);
+    let Some(Page { inner, left, text }) = page else {
+        return (0, 0);
+    };
+    let width = usize::from(text.width);
     let selection = app.editor.selection();
-    for visual_row in 0..usize::from(text.height) {
-        let row = app.editor.scroll + visual_row;
-        if row >= app.editor.lines.len() {
-            break;
-        }
-        let y = text.y + visual_row as u16;
-        let active = row == app.editor.row;
-        if active && app.editor.mode != Mode::Visual {
-            buf.set_style(
-                Rect::new(nave.x, y, nave.width, 1),
-                Style::new().bg(mix(NAVE, accent, 0.08)),
-            );
-        }
-        let number = Line::from(vec![
-            Span::styled(
-                format!("{:>3} ", row + 1),
-                Style::new().fg(if active { IVORY } else { LINE_NUMBER }),
-            ),
-            Span::styled(if active { "▎" } else { " " }, Style::new().fg(accent)),
-        ]);
-        buf.set_line(left, y, &number, GUTTER);
-        let line = app.source_visible_line(row, horizontal, content_width);
-        buf.set_line(text.x, y, &line, text.width);
-        // A little calm water after each line, so ripples never touch the text.
-        let end = text.x + (line.width() as u16).min(text.width);
-        for x in end..(end + 2).min(text.right()) {
-            buf[(x, y)].set_symbol(" ");
-        }
-
-        if let Some(((start_row, start_col), (end_row, end_col))) = selection
-            && row >= start_row
-            && row <= end_row
-        {
-            let chars: Vec<char> = app.editor.lines[row].chars().collect();
-            let from = if row == start_row { start_col } else { 0 };
-            let to = if row == end_row {
-                end_col + 1
-            } else {
-                chars.len() + 1
+    // Each line on the page, with the screen row its first row falls on;
+    // that is above the page when the top line's first rows are scrolled
+    // away.
+    let mut placed: Vec<(usize, i32, Rc<Wrapped>)> = Vec::new();
+    let mut first = i32::from(text.y) - skip as i32;
+    let mut row = top;
+    while row < app.editor.lines.len() && first < i32::from(text.bottom()) {
+        let wrapped = app.source_rows(row, width);
+        let next = first + wrapped.rows.len() as i32;
+        placed.push((row, first, wrapped));
+        first = next;
+        row += 1;
+    }
+    for (row, first, wrapped) in &placed {
+        let (row, active) = (*row, *row == app.editor.row);
+        let chars: Vec<char> = app.editor.lines[row].chars().collect();
+        for (k, line) in wrapped.rows.iter().enumerate() {
+            let Ok(y) = u16::try_from(first + k as i32) else {
+                continue;
             };
-            let mut x = 0;
-            for (col, ch) in chars.iter().chain([&' ']).enumerate() {
-                let width = display_width(*ch).max(1);
-                if col >= from
-                    && col < to
-                    && x + width > horizontal
-                    && x < horizontal + content_width
-                {
-                    let cell_x = text.x + (x.saturating_sub(horizontal)) as u16;
-                    buf.set_style(
-                        Rect::new(cell_x, y, width as u16, 1).intersection(text),
-                        Style::new().bg(SELECTION),
-                    );
+            if y < text.y || y >= text.bottom() {
+                continue;
+            }
+            if active && app.editor.mode != Mode::Visual {
+                buf.set_style(
+                    Rect::new(nave.x, y, nave.width, 1),
+                    Style::new().bg(mix(NAVE, accent, 0.08)),
+                );
+            }
+            // The number stands beside a line's first row only.
+            let number = if k == 0 {
+                format!("{:>3} ", row + 1)
+            } else {
+                " ".repeat(4)
+            };
+            let gutter = Line::from(vec![
+                Span::styled(
+                    number,
+                    Style::new().fg(if active { IVORY } else { LINE_NUMBER }),
+                ),
+                Span::styled(if active { "▎" } else { " " }, Style::new().fg(accent)),
+            ]);
+            buf.set_line(left, y, &gutter, GUTTER);
+            buf.set_line(text.x, y, line, text.width);
+            // A little calm water after each row, so ripples never touch the text.
+            let end = text.x + (line.width() as u16).min(text.width);
+            for x in end..(end + 2).min(text.right()) {
+                buf[(x, y)].set_symbol(" ");
+            }
+
+            if let Some(((start_row, start_col), (end_row, end_col))) = selection
+                && row >= start_row
+                && row <= end_row
+            {
+                let from = if row == start_row { start_col } else { 0 };
+                let to = if row == end_row {
+                    end_col + 1
+                } else {
+                    chars.len() + 1
+                };
+                // The row's characters, and on its last row the line's end.
+                let begin = wrapped.starts[k];
+                let stop = wrapped
+                    .starts
+                    .get(k + 1)
+                    .copied()
+                    .unwrap_or(chars.len() + 1);
+                let mut x = 0;
+                for col in begin..stop {
+                    let ch = chars.get(col).copied().unwrap_or(' ');
+                    let cells = display_width(ch).max(1);
+                    if col >= from && col < to && x < width {
+                        buf.set_style(
+                            Rect::new(text.x + x as u16, y, cells as u16, 1).intersection(text),
+                            Style::new().bg(SELECTION),
+                        );
+                    }
+                    x += cells;
                 }
-                x += width;
             }
         }
     }
+    // Where a character of a line on the page stands on the screen.
+    let locate_on_screen = |row: usize, col: usize| -> Option<(usize, i32)> {
+        let (_, first, wrapped) = placed.iter().find(|(placed, ..)| *placed == row)?;
+        let k = row_of(&wrapped.starts, col);
+        let x = app.editor.lines[row]
+            .chars()
+            .skip(wrapped.starts[k])
+            .take(col - wrapped.starts[k])
+            .map(display_width)
+            .sum();
+        Some((x, first + k as i32))
+    };
 
     // Fresh ink catches the light for a moment, then dries to the page.
     for &(row, col, at) in &app.view.anim.ink {
         let t = app.progress(Some(at), INK_MS);
-        if t >= 1.0
-            || row < app.editor.scroll
-            || row >= app.editor.scroll + usize::from(text.height)
-        {
+        if t >= 1.0 || row >= app.editor.lines.len() {
             continue;
         }
-        let Some(line) = app.editor.lines.get(row) else {
+        let Some((x, y)) = locate_on_screen(row, col) else {
             continue;
         };
-        let x: usize = line.chars().take(col).map(display_width).sum();
-        if x < horizontal || x >= horizontal + content_width {
+        let Ok(y) = u16::try_from(y) else {
+            continue;
+        };
+        if x >= width || y < text.y || y >= text.bottom() {
             continue;
         }
-        let position = Position::new(
-            text.x + (x - horizontal) as u16,
-            text.y + (row - app.editor.scroll) as u16,
-        );
-        if let Some(cell) = buf.cell_mut(position) {
+        if let Some(cell) = buf.cell_mut(Position::new(text.x + x as u16, y)) {
             let glow = 1.0 - ease_out_cubic(t);
             cell.fg = mix(cell.fg, GOLD, glow);
             cell.bg = mix(cell.bg, Color::Rgb(66, 55, 38), glow * 0.7);
@@ -293,29 +365,26 @@ fn draw_page(frame: &mut Frame, nave: Rect, front: &Facade, app: &App) -> usize 
 
     if app.editor.mode != Mode::Command
         && !app.view.files.open
-        && app.editor.row >= app.editor.scroll
-        && app.editor.row < app.editor.scroll + usize::from(text.height)
+        && let Some((x, y)) = locate_on_screen(app.editor.row, app.editor.col)
+        && let Ok(y) = u16::try_from(y)
+        && y >= text.y
+        && y < text.bottom()
     {
-        let line = &app.editor.lines[app.editor.row];
-        let prefix: usize = line.chars().take(app.editor.col).map(display_width).sum();
-        let x = text.x + prefix.saturating_sub(horizontal) as u16;
-        let y = text.y + (app.editor.row - app.editor.scroll) as u16;
-        if x < text.right() && y < text.bottom() {
-            frame.set_cursor_position((x, y));
-        }
+        // Spaces may run past the edge of a row; the cursor waits at it.
+        frame.set_cursor_position((text.x + x.min(width) as u16, y));
     }
 
     let total = app.editor.lines.len();
     if total > usize::from(text.height) {
-        let mut scroll = ScrollbarState::new(total.saturating_sub(usize::from(text.height)))
-            .position(app.editor.scroll);
+        let mut scroll =
+            ScrollbarState::new(total.saturating_sub(usize::from(text.height))).position(top);
         let track = Rect::new(nave.right().saturating_sub(1), inner.y, 1, inner.height);
         frame.render_stateful_widget(thin_scrollbar(accent), track, &mut scroll);
     }
-    view_rows
+    (usize::from(inner.height), width)
 }
 
-fn draw_preview(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_preview(frame: &mut Frame, area: Rect, app: &App, top: usize) {
     // The code block `yc` would copy shows its key.
     let copy = crate::editor::code_block(&app.editor.lines, app.editor.row).map(|(open, _)| open);
     let page = app.preview_page(area.width, copy);
@@ -323,7 +392,7 @@ fn draw_preview(frame: &mut Frame, area: Rect, app: &App) {
     // editor's top line became.
     let offset = page
         .starts
-        .get(app.editor.scroll)
+        .get(top)
         .copied()
         .unwrap_or(0)
         .min(page.lines.len().saturating_sub(1)) as u16;
@@ -337,65 +406,161 @@ fn draw_preview(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_widget(Paragraph::new(visible), area);
 }
 
-/// Cell offset that keeps the character under the cursor fully on screen.
-fn horizontal_scroll(line: &str, cursor_col: usize, viewport_width: usize) -> usize {
-    if viewport_width == 0 {
-        return 0;
+/// The line to show at the top of the page, and how many of its first rows
+/// to leave above the page, so that the cursor's row is on a page `height`
+/// rows tall and `width` cells wide. The page stays at `scroll` when the
+/// cursor is in view from there, and otherwise moves as little as it must.
+pub(crate) fn fit_scroll(app: &App, scroll: usize, height: usize, width: usize) -> (usize, usize) {
+    let editor = &app.editor;
+    if editor.lines.is_empty() {
+        return (0, 0);
     }
-    let chars: Vec<char> = line.chars().collect();
-    let cursor = cursor_col.min(chars.len());
-    let cursor_width = chars
-        .get(cursor)
-        .map(|&ch| display_width(ch).max(1))
-        .unwrap_or(1)
-        .min(viewport_width);
-    let budget = viewport_width - cursor_width;
-    let mut start = cursor;
-    let mut visible_prefix = 0;
-    while start > 0 {
-        let width = display_width(chars[start - 1]);
-        if visible_prefix + width > budget {
+    let height = height.max(1);
+    let row = editor.row.min(editor.lines.len() - 1);
+    let rows = |line: usize| app.source_rows(line, width).starts.len();
+    let below = row_of(&app.source_rows(row, width).starts, editor.col) + 1;
+    if row <= scroll {
+        return (row, below.saturating_sub(height));
+    }
+    // Rows from the top down to the cursor's, counted no further than a page.
+    let mut used = below;
+    for line in scroll..row {
+        used += rows(line);
+        if used > height {
             break;
         }
-        start -= 1;
-        visible_prefix += width;
     }
-    chars[..start].iter().copied().map(display_width).sum()
+    if used <= height {
+        return (scroll, 0);
+    }
+    if below > height {
+        return (row, below - height);
+    }
+    let (mut top, mut used) = (row, below);
+    while top > scroll && used + rows(top - 1) <= height {
+        top -= 1;
+        used += rows(top);
+    }
+    (top, 0)
 }
 
-/// Clip styled Markdown spans by terminal cells, preserving colours and CJK alignment.
-fn visible_line(line: Line<'static>, scroll: usize, width: usize) -> Line<'static> {
-    let mut cell_position = 0;
-    let end = scroll.saturating_add(width);
-    let style = line.style;
-    let mut visible = Vec::new();
-    for span in line.spans {
+/// Which display row of a wrapped line holds char `col`.
+fn row_of(starts: &[usize], col: usize) -> usize {
+    starts
+        .partition_point(|&start| start <= col)
+        .saturating_sub(1)
+}
+
+/// Where each display row of `line` begins, as char indices, when the line
+/// is set `width` cells wide. A row breaks before a word, or beside a wide
+/// character such as a kanji, keeping closing punctuation off the start of
+/// a row; a word wider than a row is cut. Spaces may run past the edge
+/// rather than begin a row.
+pub(crate) fn wrap_starts(line: &str, width: usize) -> Vec<usize> {
+    let width = width.max(2);
+    let chars: Vec<char> = line.chars().collect();
+    let mut starts = vec![0];
+    let mut used = 0;
+    let mut opening: Option<usize> = None;
+    for (i, &ch) in chars.iter().enumerate() {
+        if i > starts[starts.len() - 1] && breaks_before(chars[i - 1], ch) {
+            opening = Some(i);
+        }
+        let cells = display_width(ch);
+        while cells > 0
+            && !ch.is_whitespace()
+            && used + cells > width
+            && i > starts[starts.len() - 1]
+        {
+            let start = starts[starts.len() - 1];
+            let at = opening.filter(|&at| at > start).unwrap_or(i);
+            starts.push(at);
+            opening = None;
+            used = chars[at..i].iter().copied().map(display_width).sum();
+        }
+        used += cells;
+    }
+    starts
+}
+
+/// Whether a row may begin with `ch` when `prev` ends the row before.
+fn breaks_before(prev: char, ch: char) -> bool {
+    if display_width(ch) == 0
+        || "、。，．）」』】！？：；…".contains(ch)
+        || "（「『【".contains(prev)
+    {
+        return false;
+    }
+    (prev.is_whitespace() && !ch.is_whitespace())
+        || display_width(prev) > 1
+        || display_width(ch) > 1
+}
+
+/// The chars of a styled source line from `from` up to `to` (the end when
+/// `None`), keeping their styles; a tab is set as spaces.
+fn slice(line: &Line<'static>, from: usize, to: Option<usize>) -> Line<'static> {
+    let to = to.unwrap_or(usize::MAX);
+    let mut spans = Vec::new();
+    let mut index = 0;
+    for span in &line.spans {
         let mut content = String::new();
         for ch in span.content.chars() {
-            let ch_width = display_width(ch);
-            if ch_width == 0 {
-                if cell_position > scroll && cell_position <= end {
+            if index >= from && index < to {
+                if ch == '\t' {
+                    content.push_str(&" ".repeat(display_width('\t')));
+                } else {
                     content.push(ch);
                 }
-                continue;
             }
-            let next = cell_position.saturating_add(ch_width);
-            if next <= scroll || cell_position >= end {
-                cell_position = next;
-                continue;
-            }
-            if cell_position < scroll {
-                content.extend(std::iter::repeat_n(' ', next.min(end) - scroll));
-            } else if next > end || ch == '\t' {
-                content.extend(std::iter::repeat_n(' ', end.min(next) - cell_position));
-            } else {
-                content.push(ch);
-            }
-            cell_position = next;
+            index += 1;
         }
         if !content.is_empty() {
-            visible.push(Span::styled(content, span.style));
+            spans.push(Span::styled(content, span.style));
         }
     }
-    Line::from(visible).style(style)
+    Line::from(spans).style(line.style)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_break_before_words_and_beside_kanji() {
+        assert_eq!(wrap_starts("", 10), [0]);
+        assert_eq!(wrap_starts("aaa bbb ccc", 6), [0, 4, 8]);
+        assert_eq!(wrap_starts("aaa bbb ccc", 7), [0, 8]);
+        // A word wider than a row is cut where the row ends.
+        assert_eq!(wrap_starts("abcdefghij", 4), [0, 4, 8]);
+        assert_eq!(wrap_starts("あいうえお", 4), [0, 2, 4]);
+        // A full stop does not begin a row: the kanji before it comes down too.
+        assert_eq!(wrap_starts("あいう。", 6), [0, 2]);
+        // Spaces run on past the edge rather than begin the next row.
+        assert_eq!(wrap_starts("ab    cd", 4), [0, 6]);
+        assert_eq!(row_of(&[0, 4, 8], 0), 0);
+        assert_eq!(row_of(&[0, 4, 8], 7), 1);
+        assert_eq!(row_of(&[0, 4, 8], 11), 2);
+    }
+
+    #[test]
+    fn styling_keeps_every_character_of_the_source() {
+        // Rows are cut by char index, so the styled line must hold the
+        // source's characters, in order, and nothing else.
+        for line in [
+            "# A heading",
+            "- [ ] a task with **bold** and [[a link]]",
+            "  1. a numbered item with `code` and ~~strike~~",
+            "> [!NOTE] an alert",
+            "> a quote with *italic* text",
+            "a [link](https://example.com) and ![image](a.png)",
+            "---",
+            "日本語の\tタブ",
+        ] {
+            let styled = markdown::source_line(line, false);
+            let text: String = styled.spans.iter().map(|span| &*span.content).collect();
+            assert_eq!(text, line);
+        }
+        let row = slice(&markdown::source_line("a\tb", false), 0, None);
+        assert_eq!(row.to_string(), "a    b");
+    }
 }

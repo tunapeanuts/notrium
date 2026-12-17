@@ -55,6 +55,7 @@ pub struct Scene {
 #[derive(Default)]
 pub(crate) struct ViewMetrics {
     pub editor_rows: Option<usize>,
+    pub editor_width: Option<usize>,
     pub graph_storeys: Option<usize>,
 }
 
@@ -91,13 +92,17 @@ pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
             home::draw(frame, body, app, &scene);
             ViewMetrics::default()
         }
-        Screen::Scriptorium => ViewMetrics {
-            editor_rows: Some(write::draw(frame, body, app)),
-            graph_storeys: None,
-        },
+        Screen::Scriptorium => {
+            let (rows, width) = write::draw(frame, body, app);
+            ViewMetrics {
+                editor_rows: Some(rows),
+                editor_width: Some(width),
+                graph_storeys: None,
+            }
+        }
         Screen::Cloister => ViewMetrics {
-            editor_rows: None,
             graph_storeys: Some(cloister::draw(frame, body, app, &scene)),
+            ..ViewMetrics::default()
         },
     };
     let entering = app.progress(app.view.anim.screen_at, SCREEN_MS);

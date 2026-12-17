@@ -115,6 +115,9 @@ impl App {
                 if let Some(rows) = metrics.editor_rows {
                     self.view.view_rows = rows;
                 }
+                if let Some(width) = metrics.editor_width {
+                    self.view.view_width = width;
+                }
                 if let Some(storeys) = metrics.graph_storeys {
                     self.view.graph_storeys = storeys;
                 }

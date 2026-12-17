@@ -682,13 +682,13 @@ impl App {
     }
 
     fn keep_cursor_visible(&mut self) {
-        let available = self.view.view_rows.max(1);
-        if self.editor.row < self.editor.scroll {
-            self.editor.scroll = self.editor.row;
-        }
-        if self.editor.row >= self.editor.scroll + available {
-            self.editor.scroll = self.editor.row + 1 - available;
-        }
+        let (top, _) = crate::ui::write::fit_scroll(
+            self,
+            self.editor.scroll,
+            self.view.view_rows,
+            self.view.view_width,
+        );
+        self.editor.scroll = top;
     }
 }
 

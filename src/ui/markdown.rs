@@ -606,6 +606,27 @@ fn code_line(text: &str, measure: usize) -> Line<'static> {
     Line::from(line)
 }
 
+/// A line of code too long for the block goes on over as many rows as it
+/// needs, cut between characters, rather than off the edge.
+fn code_lines(text: &str, measure: usize) -> Vec<Line<'static>> {
+    let room = measure.saturating_sub(MARGIN + 2).max(1);
+    let text = text.replace('\t', "    ");
+    let mut rows = Vec::new();
+    let mut row = String::new();
+    let mut used = 0;
+    for ch in text.chars() {
+        let width = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+        if used + width > room && used > 0 {
+            rows.push(code_line(&std::mem::take(&mut row), measure));
+            used = 0;
+        }
+        row.push(ch);
+        used += width;
+    }
+    rows.push(code_line(&row, measure));
+    rows
+}
+
 /// The top of a code block, as GitHub sets one: the language on the left
 /// and the copy mark on the right, brighter with its key on the block `yc`
 /// copies.
@@ -854,7 +875,7 @@ pub fn typeset(lines: &[String], width: u16, copy: Option<usize>) -> Page {
                     out.push(code_line("", measure));
                 }
             } else {
-                out.push(code_line(line, measure));
+                out.extend(code_lines(line, measure));
             }
             i += 1;
             continue;

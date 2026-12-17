@@ -84,6 +84,8 @@ pub(crate) struct ViewState {
     pub last_edit: Option<Instant>,
     /// Text rows of the editor pane at the last draw, for scrolling.
     pub view_rows: usize,
+    /// Cells across the editor's text at the last draw, where its lines wrap.
+    pub view_width: usize,
     /// How many storeys the Graph screen's buildings could rise to at the
     /// last draw, so its keys move through the town that was drawn.
     pub graph_storeys: usize,
@@ -128,6 +130,7 @@ impl ViewState {
             should_quit: false,
             last_edit: None,
             view_rows: 12,
+            view_width: 80,
             graph_storeys: 3,
             in_building: false,
             files: Default::default(),

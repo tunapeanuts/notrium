@@ -134,18 +134,13 @@ impl App {
         words
     }
 
-    pub(crate) fn source_visible_line(
-        &self,
-        row: usize,
-        horizontal: usize,
-        width: usize,
-    ) -> Rc<ratatui::text::Line<'static>> {
+    /// A source line, styled and wrapped to `width` cells.
+    pub(crate) fn source_rows(&self, row: usize, width: usize) -> Rc<ui::write::Wrapped> {
         self.caches.source_cache.borrow_mut().get(
             &self.editor,
             self.view.writing,
             self.view.theme,
             row,
-            horizontal,
             width,
         )
     }
