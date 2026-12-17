@@ -388,22 +388,61 @@ fn draw_preview(frame: &mut Frame, area: Rect, app: &App, top: usize) {
     // The code block `yc` would copy shows its key.
     let copy = crate::editor::code_block(&app.editor.lines, app.editor.row).map(|(open, _)| open);
     let page = app.preview_page(area.width, copy);
-    // Keep the preview level with the editor: its top shows what the
-    // editor's top line became.
-    let offset = page
-        .starts
-        .get(top)
-        .copied()
-        .unwrap_or(0)
-        .min(page.lines.len().saturating_sub(1)) as u16;
+    let editor = &app.editor;
+    let len = editor
+        .lines
+        .get(editor.row)
+        .map_or(0, |line| line.chars().count());
+    let offset = preview_offset(
+        &page,
+        usize::from(area.height),
+        top,
+        (editor.row, editor.col, len),
+    );
     let visible = page
         .lines
         .iter()
-        .skip(usize::from(offset))
+        .skip(offset)
         .take(usize::from(area.height))
         .cloned()
         .collect::<Vec<_>>();
     frame.render_widget(Paragraph::new(visible), area);
+}
+
+/// The first row of the preview to show, on a preview `height` rows tall.
+/// The preview keeps level with the editor, its top showing what the
+/// editor's `top` line became; but set text can run longer than its source,
+/// so it scrolls on as far as it must to show the cursor's line, given as
+/// (row, col, chars in the line). That keeps the end of a note in view
+/// while it is written.
+fn preview_offset(
+    page: &markdown::Page,
+    height: usize,
+    top: usize,
+    (row, col, len): (usize, usize, usize),
+) -> usize {
+    let total = page.lines.len();
+    let level = page.starts.get(top).copied().unwrap_or(0);
+    let start = page.starts.get(row).copied().unwrap_or(total);
+    // The lines of a math block all begin where the block does.
+    let end = page
+        .starts
+        .iter()
+        .skip(row + 1)
+        .copied()
+        .find(|&next| next > start)
+        .unwrap_or(total)
+        .max(start);
+    // A line set taller than the preview shows as far as the cursor has
+    // come along it, and a row more.
+    let bottom = if end - start <= height {
+        end
+    } else {
+        (start + (end - start) * col / len.max(1) + 2).min(end)
+    };
+    level
+        .max(bottom.saturating_sub(height))
+        .min(total.saturating_sub(1))
 }
 
 /// The line to show at the top of the page, and how many of its first rows
@@ -524,6 +563,26 @@ fn slice(line: &Line<'static>, from: usize, to: Option<usize>) -> Line<'static> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_preview_shows_where_the_cursor_is_along_a_long_line() {
+        let line = (0..80)
+            .map(|i| format!("word{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let len = line.chars().count();
+        let page = markdown::typeset(&[line], 40, None);
+        let height = 4;
+        assert!(page.lines.len() > height * 2);
+        let shown = |offset: usize| {
+            page.lines[offset..(offset + height).min(page.lines.len())]
+                .iter()
+                .flat_map(|row| row.spans.iter().map(|span| span.content.to_string()))
+                .collect::<String>()
+        };
+        assert!(shown(preview_offset(&page, height, 0, (0, 0, len))).contains("word0 "));
+        assert!(shown(preview_offset(&page, height, 0, (0, len, len))).contains("word79"));
+    }
 
     #[test]
     fn rows_break_before_words_and_beside_kanji() {

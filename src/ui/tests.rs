@@ -447,3 +447,34 @@ fn a_long_line_wraps_onto_the_rows_below() {
         .count();
     assert_eq!(shown, 50);
 }
+
+#[test]
+fn the_preview_follows_the_cursor_to_the_end_of_a_note() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
+    let mut app = App::new(Vault::open(root).unwrap(), false);
+    app.view.screen = Screen::Scriptorium;
+    app.view.preview = true;
+    // Headings are set with room around them, so the preview of this note
+    // runs longer than its source.
+    let mut text = String::from("# Field notes\n");
+    for i in 1..=12 {
+        text += &format!("\n## Section {i}\nParagraph {i} about the harbour.\n");
+    }
+    text += "\nThe last line";
+    app.editor = crate::editor::Editor::new(&text);
+    app.editor.row = app.editor.lines.len() - 1;
+
+    let mut terminal = Terminal::new(TestBackend::new(140, 30)).unwrap();
+    terminal.draw(|frame| draw(frame, &app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let shown = (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .map(|row| row.matches("The last line").count())
+        .sum::<usize>();
+    // Once on the page, and once in the preview beside it.
+    assert_eq!(shown, 2);
+}
