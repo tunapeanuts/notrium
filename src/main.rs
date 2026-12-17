@@ -2,9 +2,11 @@ mod app;
 mod backup;
 mod calendar;
 mod clipboard;
+mod config;
 mod editor;
 mod fx;
 mod graph;
+mod keymap;
 mod migration;
 mod settings;
 mod theme;
@@ -102,7 +104,16 @@ fn run() -> io::Result<()> {
         )
     })?;
     let vault = Vault::open(vault_path)?;
+    let (keys, warnings) = config::load();
     let mut app = App::new(vault, motion);
+    app.keys = keys;
+    if let Some(first) = warnings.first() {
+        let more = match warnings.len() {
+            1 => String::new(),
+            n => format!(" (and {} more)", n - 1),
+        };
+        app.warn(format!("{first}{more}"));
+    }
     if let Some(theme) = theme_override {
         app.view.theme = theme;
     }

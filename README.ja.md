@@ -119,9 +119,9 @@ notrium ~/notes --no-motion       # 動きを止める
 
 | 場所 | 操作 |
 | --- | --- |
-| Home | `j` `k` 選ぶ、`h` `l` か `Tab` でフォルダとメモの一覧を行き来する、`Enter` 開く、`n` 新しいメモ、`/` 検索、`r` 最後に編集したメモ、`c` フォルダをカレンダーで表示、`g` Graph、`t` テーマ、`q` 終了 |
+| Home | `j` `k` 選ぶ、`h` `l` か `Tab` でフォルダとメモの一覧を行き来する、`Enter` 開く、`n` 新しいメモ、`d` メモを削除（先に確認する）、`/` 検索、`r` 最後に編集したメモ、`c` フォルダをカレンダーで表示、`g` Graph、`t` テーマ、`q` 終了 |
 | Editor のノーマルモード | `i` `a` `I` `A` `o` `O` 入力を始める、`h` `j` `k` `l` `w` `b` `e` `0` `^` `$` `gg` `G` 移動、`x` `dd` `D` `C` `J` 編集、`v` 選択、`u` Undo、`yy` 行をコピー、`yc` コードブロックをコピー、`Tab` フォルダとメモのツリー |
-| Editor のどのモードでも | `Esc` ノーマルモード、`Ctrl+S` 保存、`Ctrl+P` プレビュー、`Ctrl+O` Home、`Ctrl+G` Graph、`Ctrl+B` このメモの建物に戻る、`Ctrl+N` 新しいメモ |
+| Editor のどのモードでも | `Esc` ノーマルモード、`Ctrl+A` `Ctrl+E` 行頭と行末、`Ctrl+S` 保存、`Ctrl+P` プレビュー、`Ctrl+O` Home、`Ctrl+G` Graph、`Ctrl+B` このメモの建物に戻る、`Ctrl+N` 新しいメモ |
 | Editor のコマンド | `:w` 保存、`:q` Home、`:wq` 保存して終了、`:delete` メモを削除、`:graph` Graph、`:b` このメモの建物、`:table 3x4` 空の表、`:backup` Git バックアップ |
 | Graph | `h` `j` `k` `l` か矢印キーで選ぶ、`H` `J` `K` `L` 建物だけを選ぶ、`Tab` 次の建物、`Enter` 建物に入る、またはメモを開く、`Esc` 外に出る |
 | メモのツリー | `j` `k` 選ぶ、`Enter` メモを開く、またはフォルダを開閉する、`h` `l` フォルダを閉じる、開く（`h` は親フォルダへも戻る）、`Tab` か `Esc` で閉じる |
@@ -130,6 +130,48 @@ notrium ~/notes --no-motion       # 動きを止める
 Home と Graph では `1`、`2`、`3` でタブを切り替えられます。
 `2` を押すと、書いていたメモにカーソルの位置もそのままで戻ります。
 コピーには、WSL では `clip.exe`、macOS では `pbcopy`、Linux では `wl-copy`、`xclip`、`xsel` のいずれかを使い、あわせて端末にも OSC 52 で送ります。
+
+### キーを変える
+
+Editor のキーは `~/.config/notrium/config.toml` で変えられます。
+このファイルは、どの Vault を開いても共通です。
+環境変数 `XDG_CONFIG_HOME` があれば `$XDG_CONFIG_HOME/notrium/config.toml` を、Windows では `%APPDATA%\notrium\config.toml` を読みます。
+表ごとにキーと動作を対応させて書きます。
+書かなかったキーは、標準の動作のままです。
+
+```toml
+[keys.insert]            # 入力中
+"C-a" = "first_nonblank"
+"C-f" = "move_right"
+
+[keys.normal]
+"H" = "first_nonblank"
+"L" = "line_end"
+"g e" = "last_line"      # 続けて押すキーは、空白で区切る
+"x" = "none"             # 標準のキーを外す
+
+[keys.global]            # どのモードでも効く Ctrl と Alt のキー
+"C-w" = "save"
+```
+
+キーは `a`、`A`、`$`、`C-a`（Ctrl）、`A-x`（Alt）、`S-Tab`（Shift）、`Esc`、`Enter`、`Tab`、`Space`、`Backspace`、`Delete`、`Left`、`Right`、`Up`、`Down`、`Home`、`End`、`PageUp`、`PageDown`、`F1` から `F12` のように書きます。
+`[keys.visual]` にはビジュアルモードのキーを書きます。
+ビジュアルモードでは、ノーマルモードの移動のキーもそのまま使えます。
+入力モードのキーは 1 つずつしか書けないので、`j k` のような 2 つのキーで入力モードを抜ける設定はできません。
+Home、Graph、メモのツリーのキーは変えられません。
+ファイルに使えない書き方があると、起動したときに下のステータス行にその内容が出て、そのキーは元のまま残ります。
+`?` で開くヘルプには、設定したとおりのキーが表示されます。
+
+| 場所 | 動作 |
+| --- | --- |
+| どのモードでも | `move_left` `move_right` `move_up` `move_down` `line_start` `first_nonblank` `line_end` `word_forward` `word_backward` `word_end` `first_line` `last_line` `search_next` `search_previous` `normal_mode`、および `save` `home` `graph` `building` `toggle_preview` `new_note` `delete_note` `files` `help` `search` |
+| ノーマルモード | `insert` `append` `append_line_end` `insert_line_start` `open_below` `open_above` `delete_char` `delete_line` `delete_to_line_end` `change_to_line_end` `join_lines` `undo` `copy_line` `copy_code_block` `command_line` `find` `visual` |
+| ビジュアルモード | `delete_selection` `copy_selection` `visual` |
+| 入力モード | `backspace` `delete_char` `newline` `break_line` `indent` `outdent` |
+
+`search` は、`/` と同じく全部のメモの検索を開きます。
+`find` には標準のキーがありません。
+Vim の `/` と同じように、語を入力するとこのメモの中でその語へカーソルが移り、`n` と `N` で次の箇所へ進み、その語を含むメモの一覧も開きます。
 
 ### Obsidian の Vault
 

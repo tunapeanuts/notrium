@@ -108,7 +108,12 @@ fn line_commands_and_search() {
     editor.handle_key(key('d'));
     editor.handle_key(key('d'));
     assert_eq!(editor.body(), "beta\nalpha");
-    editor.handle_key(key('/'));
+    // The app's `/` searches every note; searching the page is `find`.
+    let (keys, _) = crate::keymap::Keymap::with_user(&crate::keymap::KeyTables {
+        normal: [("/".into(), "find".into())].into(),
+        ..Default::default()
+    });
+    editor.handle_key_with(key('/'), &keys);
     for ch in "alpha".chars() {
         editor.handle_key(key(ch));
     }
@@ -325,4 +330,23 @@ fn preserves_trailing_newline() {
     editor.handle_key(key('二'));
     editor.handle_key(code(KeyCode::Esc));
     assert_eq!(editor.body(), "one\n二");
+}
+
+#[test]
+fn ctrl_a_and_ctrl_e_go_to_the_ends_of_the_line() {
+    let ctrl = |ch| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+    let mut editor = Editor::new("  some words");
+    editor.handle_key(key('A'));
+    assert_eq!(editor.mode, Mode::Insert);
+    editor.handle_key(ctrl('a'));
+    assert_eq!(editor.col, 0);
+    // In Insert mode the cursor may stand after the last character.
+    editor.handle_key(ctrl('e'));
+    assert_eq!(editor.col, 12);
+    editor.handle_key(code(KeyCode::Esc));
+    editor.handle_key(ctrl('a'));
+    assert_eq!(editor.col, 0);
+    editor.handle_key(ctrl('e'));
+    assert_eq!(editor.col, 11);
+    assert_eq!(editor.body(), "  some words");
 }

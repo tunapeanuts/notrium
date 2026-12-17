@@ -305,7 +305,7 @@ fn dump_frames_for_review() {
             },
         ),
         ("Help", crate::Overlay::Help),
-        ("Delete", crate::Overlay::DeleteConfirm),
+        ("Delete", crate::Overlay::DeleteConfirm { index: 0 }),
         (
             "New",
             crate::Overlay::NewNote {
@@ -391,7 +391,7 @@ fn overlays_render_over_every_screen() {
             crate::Overlay::NewNote {
                 title: "新しい頁".into(),
             },
-            crate::Overlay::DeleteConfirm,
+            crate::Overlay::DeleteConfirm { index: 0 },
             crate::Overlay::Help,
         ] {
             app.view.overlay = Some(overlay);
@@ -477,4 +477,39 @@ fn the_preview_follows_the_cursor_to_the_end_of_a_note() {
         .sum::<usize>();
     // Once on the page, and once in the preview beside it.
     assert_eq!(shown, 2);
+}
+
+#[test]
+fn the_hints_and_the_help_show_the_users_keys() {
+    let root = std::env::temp_dir().join(format!("notrium-keys-test-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("Tide.md"), "# Tide\n").unwrap();
+    let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
+    app.view.screen = Screen::Scriptorium;
+    let (keys, _) = crate::keymap::Keymap::with_user(&crate::keymap::KeyTables {
+        global: [("C-w".into(), "save".into()), ("C-s".into(), "none".into())].into(),
+        ..Default::default()
+    });
+    app.keys = keys;
+    let screen = |app: &App| {
+        let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
+        terminal.draw(|frame| draw(frame, app)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let page = screen(&app);
+    assert!(page.contains("^W save"), "{page}");
+    assert!(!page.contains("^S save"));
+    app.view.overlay = Some(crate::Overlay::Help);
+    let help = screen(&app);
+    assert!(help.contains("^W ^P ^G"), "{help}");
+    assert!(help.contains("Your own keys"), "{help}");
+    std::fs::remove_dir_all(root).unwrap();
 }

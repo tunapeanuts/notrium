@@ -57,6 +57,8 @@ pub(crate) struct ViewMetrics {
     pub editor_rows: Option<usize>,
     pub editor_width: Option<usize>,
     pub graph_storeys: Option<usize>,
+    /// Rows of the help that did not fit, while it is open.
+    pub help_hidden: Option<usize>,
 }
 
 impl Scene {
@@ -97,7 +99,7 @@ pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
             ViewMetrics {
                 editor_rows: Some(rows),
                 editor_width: Some(width),
-                graph_storeys: None,
+                ..ViewMetrics::default()
             }
         }
         Screen::Cloister => ViewMetrics {
@@ -110,8 +112,9 @@ pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
         fx::reveal(frame.buffer_mut(), body, ease_out_cubic(entering));
     }
     draw_status(frame, status, app, &scene);
+    let mut metrics = metrics;
     if let Some(overlay) = &app.view.overlay {
-        overlay::draw(frame, area, app, overlay);
+        metrics.help_hidden = overlay::draw(frame, area, app, overlay);
     }
     app.view.theme.colorize(frame.buffer_mut(), area);
     metrics
@@ -418,6 +421,11 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
             Style::new().fg(mix(GRANITE, IVORY, remaining.min(1.0))),
         ));
     } else {
+        let editor = editor_hints(app, area.width < 70);
+        let editor: Vec<(&str, &str)> = editor
+            .iter()
+            .map(|(key, what)| (key.as_str(), *what))
+            .collect();
         let hints: &[(&str, &str)] = match (app.view.screen, area.width < 70) {
             (Screen::Vestibule, true) => &[("n", "new"), ("Tab", "folders"), ("?", "help")],
             (Screen::Vestibule, false) => &[
@@ -426,6 +434,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
                 ("j/k", "choose"),
                 ("h/l", "folders · notes"),
                 ("↵", "open"),
+                ("d", "delete"),
                 ("g", "graph"),
                 ("?", "help"),
             ],
@@ -438,17 +447,7 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
                 ("h/l", "fold · unfold"),
                 ("Tab", "close"),
             ],
-            (Screen::Scriptorium, true) => &[("i", "write"), (":q", "home"), ("?", "help")],
-            (Screen::Scriptorium, false) => &[
-                ("i", "write"),
-                ("Tab", "files"),
-                ("^S", "save"),
-                ("^P", "preview"),
-                ("^G", "graph"),
-                ("^B", "building"),
-                (":q", "home"),
-                ("?", "help"),
-            ],
+            (Screen::Scriptorium, _) => &editor,
             (Screen::Cloister, true) if app.view.in_building => {
                 &[("hjkl", "move"), ("Esc", "plan")]
             }
@@ -512,6 +511,37 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
             1.0 - saved * 0.5,
         );
     }
+}
+
+/// The page's hints, each with whatever key the keymap gives it now.
+fn editor_hints(app: &App, narrow: bool) -> Vec<(String, &'static str)> {
+    use crate::keymap::Action::*;
+    let wanted: &[(crate::keymap::Action, &str)] = if narrow {
+        &[(Insert, "write"), (Home, "home"), (Help, "help")]
+    } else {
+        &[
+            (Insert, "write"),
+            (Files, "files"),
+            (Save, "save"),
+            (TogglePreview, "preview"),
+            (Graph, "graph"),
+            (Building, "building"),
+            (Home, "home"),
+            (Help, "help"),
+        ]
+    };
+    wanted
+        .iter()
+        .filter_map(|&(action, what)| {
+            // Home is shown as the command, which no key setting moves.
+            let key = if action == Home {
+                Some(":q".into())
+            } else {
+                app.keys.label(crate::editor::Mode::Normal, action)
+            };
+            key.map(|key| (key, what))
+        })
+        .collect()
 }
 
 /// Key hints: the key lit, its meaning quiet.

@@ -20,7 +20,10 @@ pub(crate) enum Overlay {
     NewNote {
         title: String,
     },
-    DeleteConfirm,
+    /// Asks before note `index` is removed.
+    DeleteConfirm {
+        index: usize,
+    },
     Help,
 }
 
@@ -89,6 +92,10 @@ pub(crate) struct ViewState {
     /// How many storeys the Graph screen's buildings could rise to at the
     /// last draw, so its keys move through the town that was drawn.
     pub graph_storeys: usize,
+    /// Rows of the help scrolled past, and how many did not fit at the
+    /// last draw, so it scrolls no further than its end.
+    pub help_scroll: usize,
+    pub help_hidden: usize,
     /// Whether the Graph screen shows the chosen note's building close up,
     /// rather than the plan of the whole town.
     pub in_building: bool,
@@ -132,6 +139,8 @@ impl ViewState {
             view_rows: 12,
             view_width: 80,
             graph_storeys: 3,
+            help_scroll: 0,
+            help_hidden: 0,
             in_building: false,
             files: Default::default(),
         }

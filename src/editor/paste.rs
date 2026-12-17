@@ -25,7 +25,7 @@ impl Editor {
             self.checkpoint();
             self.mode = Mode::Normal;
             self.visual_anchor = None;
-            self.pending = None;
+            self.pending.clear();
         }
         let byte = byte_index(&self.lines[self.row], self.col);
         let tail = self.lines[self.row].split_off(byte);

@@ -1,130 +1,92 @@
-//! Key dispatch for Normal, Insert, Visual and Command modes.
+//! Key dispatch for Normal, Insert, Visual and Command modes. Which key
+//! does what comes from the [`Keymap`]; here the actions are carried out.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use super::{Editor, EditorAction, Mode, char_len, first_nonblank, list};
+use crate::keymap::{Action, Key, Keymap, Lookup};
 
 impl Editor {
+    /// Answers a key as the standard keys have it.
+    #[cfg(test)]
     pub fn handle_key(&mut self, key: KeyEvent) -> Option<EditorAction> {
+        self.handle_key_with(key, Keymap::standard())
+    }
+
+    pub fn handle_key_with(&mut self, key: KeyEvent, keymap: &Keymap) -> Option<EditorAction> {
         if key.kind == KeyEventKind::Release {
             return None;
         }
-
-        if key.modifiers.contains(KeyModifiers::CONTROL) {
-            return match key.code {
-                KeyCode::Char('s') => Some(EditorAction::Save),
-                KeyCode::Char('q') => Some(EditorAction::Quit),
-                KeyCode::Char('g') => Some(EditorAction::Graph),
-                KeyCode::Char('o') => Some(EditorAction::Home),
-                KeyCode::Char('p') => Some(EditorAction::TogglePreview),
-                KeyCode::Char('n') => Some(EditorAction::NewNote),
-                _ => None,
+        let pressed = Key::from_event(key);
+        if self.mode == Mode::Command {
+            return match keymap.app_action(pressed) {
+                Some(action) => action.app(),
+                None => self.handle_command(key),
             };
         }
-
-        match self.mode {
-            Mode::Normal | Mode::Visual => self.handle_normal(key),
-            Mode::Insert => self.handle_insert(key),
-            Mode::Command => self.handle_command(key),
+        match keymap.lookup(self.mode, &mut self.pending, pressed) {
+            Lookup::Bound(action) => self.run(action),
+            Lookup::Waiting => None,
+            Lookup::Unbound => {
+                if self.mode == Mode::Insert
+                    && let KeyCode::Char(ch) = key.code
+                    && !key
+                        .modifiers
+                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+                {
+                    self.insert_text(&ch.to_string());
+                }
+                None
+            }
         }
     }
 
-    fn handle_normal(&mut self, key: KeyEvent) -> Option<EditorAction> {
-        let code = normal_key_code(key);
-        let visual = self.mode == Mode::Visual;
-        if code == KeyCode::Esc {
-            self.mode = Mode::Normal;
-            self.visual_anchor = None;
-            self.pending = None;
-            return None;
-        }
-        if code == KeyCode::Char('v') {
-            if visual {
-                self.mode = Mode::Normal;
-                self.visual_anchor = None;
+    /// Carries out `action` in the current mode. The keymap binds each
+    /// action only in the modes it suits; the app's own are handed back.
+    fn run(&mut self, action: Action) -> Option<EditorAction> {
+        let insert = self.mode == Mode::Insert;
+        // In Insert mode the cursor may stand after the last character.
+        let last_col = |editor: &Self| {
+            if insert {
+                char_len(&editor.lines[editor.row])
             } else {
-                self.mode = Mode::Visual;
-                self.visual_anchor = Some((self.row, self.col));
+                editor.normal_max_col()
             }
-            self.pending = None;
-            return None;
-        }
-        if visual && matches!(code, KeyCode::Char('d' | 'x')) {
-            self.delete_selection();
-            return None;
-        }
-        if visual && code == KeyCode::Char('y') {
-            let text = self.selected_text();
-            self.mode = Mode::Normal;
-            self.visual_anchor = None;
-            return text.map(|text| EditorAction::Copy {
-                text,
-                what: "the selection".into(),
-            });
-        }
-
-        if !visual {
-            match (self.pending.take(), code) {
-                (Some('g'), KeyCode::Char('g')) => {
-                    self.row = 0;
-                    self.clamp_col();
-                    return None;
-                }
-                (Some('d'), KeyCode::Char('d')) => {
-                    self.delete_line();
-                    return None;
-                }
-                (Some('y'), KeyCode::Char('y')) => {
-                    return Some(EditorAction::Copy {
-                        text: self.lines[self.row].clone(),
-                        what: "the line".into(),
-                    });
-                }
-                (Some('y'), KeyCode::Char('c')) => return Some(self.copy_code()),
-                _ => {}
+        };
+        match action {
+            Action::MoveLeft => self.col = self.col.saturating_sub(1),
+            Action::MoveRight => self.col = (self.col + 1).min(last_col(self)),
+            Action::MoveUp | Action::MoveDown | Action::FirstLine | Action::LastLine => {
+                self.row = match action {
+                    Action::MoveUp => self.row.saturating_sub(1),
+                    Action::MoveDown => (self.row + 1).min(self.lines.len() - 1),
+                    Action::FirstLine => 0,
+                    _ => self.lines.len() - 1,
+                };
+                self.col = self.col.min(last_col(self));
             }
-        }
-
-        match code {
-            KeyCode::Char('h') | KeyCode::Left => self.col = self.col.saturating_sub(1),
-            KeyCode::Char('l') | KeyCode::Right => {
-                self.col = (self.col + 1).min(self.normal_max_col());
-            }
-            KeyCode::Char('j') | KeyCode::Down => {
-                self.row = (self.row + 1).min(self.lines.len() - 1);
-                self.clamp_col();
-            }
-            KeyCode::Char('k') | KeyCode::Up => {
-                self.row = self.row.saturating_sub(1);
-                self.clamp_col();
-            }
-            KeyCode::Char('0') | KeyCode::Home => self.col = 0,
-            KeyCode::Char('^') => self.col = first_nonblank(&self.lines[self.row]),
-            KeyCode::Char('$') | KeyCode::End => self.col = self.normal_max_col(),
-            KeyCode::Char('w') => self.move_word_forward(),
-            KeyCode::Char('b') => self.move_word_backward(),
-            KeyCode::Char('e') => self.move_word_end(),
-            KeyCode::Char('G') => {
-                self.row = self.lines.len() - 1;
-                self.clamp_col();
-            }
-            KeyCode::Char('g') if !visual => self.pending = Some('g'),
-            KeyCode::Char('d') if !visual => self.pending = Some('d'),
-            KeyCode::Char('y') if !visual => self.pending = Some('y'),
-            KeyCode::Char('i') if !visual => self.enter_insert(),
-            KeyCode::Char('I') if !visual => {
+            Action::LineStart => self.col = 0,
+            Action::FirstNonblank => self.col = first_nonblank(&self.lines[self.row]),
+            Action::LineEnd => self.col = last_col(self),
+            Action::WordForward => self.move_word_forward(),
+            Action::WordBackward => self.move_word_backward(),
+            Action::WordEnd => self.move_word_end(),
+            Action::SearchNext => self.search_next(false),
+            Action::SearchPrevious => self.search_next(true),
+            Action::Insert => self.enter_insert(),
+            Action::InsertLineStart => {
                 self.col = first_nonblank(&self.lines[self.row]);
                 self.enter_insert();
             }
-            KeyCode::Char('a') if !visual => {
+            Action::Append => {
                 self.col = (self.col + 1).min(char_len(&self.lines[self.row]));
                 self.enter_insert();
             }
-            KeyCode::Char('A') if !visual => {
+            Action::AppendLineEnd => {
                 self.col = char_len(&self.lines[self.row]);
                 self.enter_insert();
             }
-            KeyCode::Char('o') if !visual => {
+            Action::OpenBelow => {
                 self.checkpoint();
                 let opening = self.opening(self.row, true);
                 self.col = opening.len();
@@ -134,7 +96,7 @@ impl Editor {
                 self.renumber_after(self.row);
                 self.enter_insert_after_change();
             }
-            KeyCode::Char('O') if !visual => {
+            Action::OpenAbove => {
                 self.checkpoint();
                 let opening = self.opening(self.row, false);
                 self.col = opening.len();
@@ -143,74 +105,73 @@ impl Editor {
                 self.renumber_after(self.row);
                 self.enter_insert_after_change();
             }
-            KeyCode::Char('x') if !visual => self.delete_current_char(),
-            KeyCode::Char('D') if !visual => self.delete_to_end(false),
-            KeyCode::Char('C') if !visual => self.delete_to_end(true),
-            KeyCode::Char('J') if !visual => self.join_next_line(),
-            KeyCode::Char('u') if !visual => self.undo(),
-            KeyCode::Char('n') => self.search_next(false),
-            KeyCode::Char('N') => self.search_next(true),
-            KeyCode::Char(':') if !visual => {
+            Action::DeleteChar if insert => self.delete_in_insert(),
+            Action::DeleteChar => self.delete_current_char(),
+            Action::DeleteLine => self.delete_line(),
+            Action::DeleteToLineEnd => self.delete_to_end(false),
+            Action::ChangeToLineEnd => self.delete_to_end(true),
+            Action::JoinLines => self.join_next_line(),
+            Action::Undo => self.undo(),
+            Action::CopyLine => {
+                return Some(EditorAction::Copy {
+                    text: self.lines[self.row].clone(),
+                    what: "the line".into(),
+                });
+            }
+            Action::CopyCodeBlock => return Some(self.copy_code()),
+            Action::CommandLine => {
                 self.mode = Mode::Command;
                 self.command = ":".into();
             }
-            KeyCode::Char('/') if !visual => {
+            Action::Find => {
                 self.mode = Mode::Command;
                 self.command = "/".into();
             }
-            _ => {}
-        }
-        None
-    }
-
-    fn handle_insert(&mut self, key: KeyEvent) -> Option<EditorAction> {
-        match key.code {
-            KeyCode::Esc => {
+            Action::Visual if self.mode == Mode::Visual => {
+                self.mode = Mode::Normal;
+                self.visual_anchor = None;
+            }
+            Action::Visual => {
+                self.mode = Mode::Visual;
+                self.visual_anchor = Some((self.row, self.col));
+            }
+            Action::NormalMode if insert => {
                 self.mode = Mode::Normal;
                 self.col = self.col.saturating_sub(1).min(self.normal_max_col());
                 self.insert_checkpointed = false;
             }
-            KeyCode::Left => self.col = self.col.saturating_sub(1),
-            KeyCode::Right => self.col = (self.col + 1).min(char_len(&self.lines[self.row])),
-            KeyCode::Up => {
-                self.row = self.row.saturating_sub(1);
-                self.col = self.col.min(char_len(&self.lines[self.row]));
+            Action::NormalMode => {
+                self.mode = Mode::Normal;
+                self.visual_anchor = None;
             }
-            KeyCode::Down => {
-                self.row = (self.row + 1).min(self.lines.len() - 1);
-                self.col = self.col.min(char_len(&self.lines[self.row]));
+            Action::DeleteSelection => self.delete_selection(),
+            Action::CopySelection => {
+                let text = self.selected_text();
+                self.mode = Mode::Normal;
+                self.visual_anchor = None;
+                return text.map(|text| EditorAction::Copy {
+                    text,
+                    what: "the selection".into(),
+                });
             }
-            KeyCode::Home => self.col = 0,
-            KeyCode::End => self.col = char_len(&self.lines[self.row]),
-            KeyCode::Backspace => {
+            Action::Backspace => {
                 if !self.backspace_mark() {
                     self.backspace();
                 }
             }
-            KeyCode::Delete => self.delete_in_insert(),
-            // Shift or Alt with Enter breaks the line and nothing more.
-            KeyCode::Enter
-                if key
-                    .modifiers
-                    .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) =>
-            {
-                self.insert_newline();
-            }
-            KeyCode::Enter => self.enter(),
-            KeyCode::Tab => {
+            Action::Newline => self.enter(),
+            Action::BreakLine => self.insert_newline(),
+            Action::Indent => {
                 if list::in_code(&self.lines, self.row) || !self.shift_item(true) {
                     self.insert_text("    ");
                 }
             }
-            KeyCode::BackTab => {
+            Action::Outdent => {
                 if !list::in_code(&self.lines, self.row) {
                     self.shift_item(false);
                 }
             }
-            KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::ALT) => {
-                self.insert_text(&ch.to_string());
-            }
-            _ => {}
+            app => return app.app(),
         }
         None
     }
@@ -263,30 +224,15 @@ impl Editor {
                     _ => None,
                 }
             }
-            KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::ALT) => {
+            KeyCode::Char(ch)
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
                 self.command.push(ch);
                 None
             }
             _ => None,
         }
-    }
-}
-
-fn normal_key_code(key: KeyEvent) -> KeyCode {
-    if !key.modifiers.contains(KeyModifiers::SHIFT) {
-        return key.code;
-    }
-    match key.code {
-        KeyCode::Char('a') => KeyCode::Char('A'),
-        KeyCode::Char('i') => KeyCode::Char('I'),
-        KeyCode::Char('o') => KeyCode::Char('O'),
-        KeyCode::Char('g') => KeyCode::Char('G'),
-        KeyCode::Char('n') => KeyCode::Char('N'),
-        KeyCode::Char('c') => KeyCode::Char('C'),
-        KeyCode::Char('d') => KeyCode::Char('D'),
-        KeyCode::Char('j') => KeyCode::Char('J'),
-        KeyCode::Char('4') => KeyCode::Char('$'),
-        KeyCode::Char('6') => KeyCode::Char('^'),
-        _ => key.code,
     }
 }

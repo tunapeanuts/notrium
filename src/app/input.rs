@@ -9,7 +9,10 @@ use std::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
-    App, Editor, INK_MS, Mode, Overlay, Screen, calendar, clipboard, editor::EditorAction, graph,
+    App, Editor, INK_MS, Mode, Overlay, Screen, calendar, clipboard,
+    editor::EditorAction,
+    graph,
+    keymap::{Action, Key},
     vault,
 };
 
@@ -159,6 +162,7 @@ impl App {
                 self.view.home_on_folders = !self.view.home_on_folders
             }
             KeyCode::Char('c') => self.toggle_calendar(&folder),
+            KeyCode::Char('d') => self.ask_to_delete(&folder, calendar),
             KeyCode::Char('[') if calendar => {
                 self.view.calendar_date = calendar::move_month(self.view.calendar_date, -1)
             }
@@ -248,57 +252,20 @@ impl App {
     }
 
     fn handle_editor(&mut self, key: KeyEvent) -> io::Result<()> {
-        let normal = self.editor.mode == Mode::Normal;
-        if key.modifiers.contains(KeyModifiers::CONTROL) {
-            match key.code {
-                KeyCode::Char('s') => return self.save_current(),
-                KeyCode::Char('g') => {
-                    self.save_current()?;
-                    self.view.screen = Screen::Cloister;
-                    return Ok(());
-                }
-                KeyCode::Char('b') => return self.back_to_building(),
-                KeyCode::Char('p') => {
-                    self.view.preview = !self.view.preview;
-                    return Ok(());
-                }
-                KeyCode::Char('n') => {
-                    self.view.overlay = Some(Overlay::NewNote {
-                        title: String::new(),
-                    });
-                    return Ok(());
-                }
-                KeyCode::Char('h') | KeyCode::Char('o') => {
-                    self.save_current()?;
-                    self.view.screen = Screen::Vestibule;
-                    return Ok(());
-                }
-                _ => {}
-            }
-        }
         if self.view.files.open {
+            // Over the tree of notes, its own keys come first; the app's
+            // Ctrl keys, such as save, still work.
+            if let Some(action) = self
+                .keys
+                .app_action(Key::from_event(key))
+                .and_then(Action::app)
+            {
+                return self.handle_editor_action(action);
+            }
             return self.handle_files(key);
         }
-        if normal {
-            match key.code {
-                KeyCode::Tab => {
-                    self.open_files();
-                    return Ok(());
-                }
-                KeyCode::Char('?') => {
-                    self.view.overlay = Some(Overlay::Help);
-                    return Ok(());
-                }
-                KeyCode::Char('/') => {
-                    self.save_current()?;
-                    self.start_search();
-                    return Ok(());
-                }
-                _ => {}
-            }
-        }
         let revision = self.editor.revision;
-        let action = self.editor.handle_key(key);
+        let action = self.editor.handle_key_with(key, &self.keys);
         if self.editor.revision != revision {
             self.view.last_edit = Some(Instant::now());
         }
@@ -358,7 +325,17 @@ impl App {
                     title: String::new(),
                 })
             }
-            EditorAction::DeleteNote => self.view.overlay = Some(Overlay::DeleteConfirm),
+            EditorAction::DeleteNote => {
+                self.view.overlay = Some(Overlay::DeleteConfirm {
+                    index: self.view.writing,
+                })
+            }
+            EditorAction::Files => self.open_files(),
+            EditorAction::Help => self.view.overlay = Some(Overlay::Help),
+            EditorAction::SearchNotes => {
+                self.save_current()?;
+                self.start_search();
+            }
             EditorAction::Backup(command) => self.handle_backup_command(&command),
             EditorAction::Copy { text, what } => {
                 clipboard::copy(&text);
@@ -523,6 +500,58 @@ impl App {
         }
     }
 
+    /// Home's `d`: asks before removing the note chosen in the list, or in
+    /// a calendar the chosen day's note.
+    fn ask_to_delete(&mut self, folder: &vault::Folder, calendar: bool) {
+        let index = if self.view.home_on_folders {
+            None
+        } else if calendar {
+            self.calendar_dates(folder)
+                .get(&self.view.calendar_date)
+                .and_then(|notes| notes.first())
+                .copied()
+        } else {
+            self.vault
+                .notes_in(folder)
+                .get(self.view.home_selected)
+                .copied()
+        };
+        match index {
+            Some(index) => self.view.overlay = Some(Overlay::DeleteConfirm { index }),
+            None => self.set_status("Choose a note, then press d to delete it".into()),
+        }
+    }
+
+    /// Removes note `index` from disk. The notes after it move up a place,
+    /// and if it was the one being written the page takes the next.
+    fn delete_note(&mut self, index: usize) -> io::Result<()> {
+        let title = self.vault.notes[index].title.clone();
+        let path = self.vault.notes[index].path.clone();
+        self.vault.delete_note(index)?;
+        self.record_backup(path);
+        let last = self.vault.notes.len().saturating_sub(1);
+        let moved = |at: usize| (if at > index { at - 1 } else { at }).min(last);
+        let was_writing = self.view.writing == index;
+        self.view.writing = moved(self.view.writing);
+        self.view.selected = moved(self.view.selected);
+        let shown = self.vault.notes_in(&self.home_folder().0).len();
+        self.view.home_selected = self.view.home_selected.min(shown.saturating_sub(1));
+        if was_writing {
+            self.editor = self
+                .vault
+                .notes
+                .get(self.view.writing)
+                .map(|_| Editor::new(&self.vault.read_body(self.view.writing).unwrap_or_default()))
+                .unwrap_or_else(|| Editor::new(""));
+            self.clear_editor_caches();
+        }
+        if self.vault.notes.is_empty() {
+            self.view.screen = Screen::Vestibule;
+        }
+        self.set_status(format!("Deleted {title}"));
+        Ok(())
+    }
+
     /// Back to the note being written, exactly as it was left (cursor,
     /// scroll and mode included), whatever was browsed in the meantime.
     fn return_to_note(&mut self) {
@@ -599,42 +628,25 @@ impl App {
                 }
                 self.view.overlay = Some(Overlay::NewNote { title });
             }
-            Overlay::DeleteConfirm => {
+            Overlay::DeleteConfirm { index } => {
                 if matches!(key.code, KeyCode::Char('y') | KeyCode::Enter)
-                    && !self.vault.notes.is_empty()
+                    && index < self.vault.notes.len()
                 {
-                    // The note on the page is the one removed.
-                    let title = self.vault.notes[self.view.writing].title.clone();
-                    let path = self.vault.notes[self.view.writing].path.clone();
-                    self.vault.delete_note(self.view.writing)?;
-                    self.record_backup(path);
-                    self.view.selected = self
-                        .view
-                        .writing
-                        .min(self.vault.notes.len().saturating_sub(1));
-                    self.view.writing = self.view.selected;
-                    self.view.home_selected = self
-                        .view
-                        .home_selected
-                        .min(self.vault.notes.len().saturating_sub(1));
-                    self.editor = self
-                        .vault
-                        .notes
-                        .get(self.view.selected)
-                        .map(|_| {
-                            Editor::new(
-                                &self.vault.read_body(self.view.selected).unwrap_or_default(),
-                            )
-                        })
-                        .unwrap_or_else(|| Editor::new(""));
-                    self.clear_editor_caches();
-                    if self.vault.notes.is_empty() {
-                        self.view.screen = Screen::Vestibule;
-                    }
-                    self.set_status(format!("Deleted {title}"));
+                    self.delete_note(index)?;
                 }
             }
-            Overlay::Help => {}
+            // The help scrolls with j and k; any other key closes it.
+            Overlay::Help => match key.code {
+                KeyCode::Char('j') | KeyCode::Down => {
+                    self.view.help_scroll = (self.view.help_scroll + 1).min(self.view.help_hidden);
+                    self.view.overlay = Some(Overlay::Help);
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    self.view.help_scroll = self.view.help_scroll.saturating_sub(1);
+                    self.view.overlay = Some(Overlay::Help);
+                }
+                _ => self.view.help_scroll = 0,
+            },
         }
         Ok(())
     }

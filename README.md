@@ -101,9 +101,9 @@ notrium has three screens, Home, Editor and Graph, shown as tabs along the top.
 
 | Where | Keys |
 | --- | --- |
-| Home | `j` `k` move, `h` `l` or `Tab` switch between folders and notes, `Enter` open, `n` new note, `/` search, `r` the last note you edited, `c` show the folder as a calendar, `g` Graph, `t` theme, `q` quit |
+| Home | `j` `k` move, `h` `l` or `Tab` switch between folders and notes, `Enter` open, `n` new note, `d` delete the note (asks first), `/` search, `r` the last note you edited, `c` show the folder as a calendar, `g` Graph, `t` theme, `q` quit |
 | Editor, normal mode | `i` `a` `I` `A` `o` `O` start writing, `h` `j` `k` `l` `w` `b` `e` `0` `^` `$` `gg` `G` move, `x` `dd` `D` `C` `J` edit, `v` select, `u` undo, `yy` copy the line, `yc` copy a code block, `Tab` the tree of folders and notes |
-| Editor, any mode | `Esc` normal mode, `Ctrl+S` save, `Ctrl+P` preview, `Ctrl+O` Home, `Ctrl+G` Graph, `Ctrl+B` back to this note's building, `Ctrl+N` new note |
+| Editor, any mode | `Esc` normal mode, `Ctrl+A` `Ctrl+E` start and end of the line, `Ctrl+S` save, `Ctrl+P` preview, `Ctrl+O` Home, `Ctrl+G` Graph, `Ctrl+B` back to this note's building, `Ctrl+N` new note |
 | Editor commands | `:w` save, `:q` Home, `:wq` save and quit, `:delete` delete the note, `:graph` Graph, `:b` this note's building, `:table 3x4` an empty table, `:backup` Git backups |
 | Graph | `h` `j` `k` `l` or the arrows choose, `H` `J` `K` `L` buildings only, `Tab` next building, `Enter` go into a building or open a note, `Esc` back out |
 | Tree of notes | `j` `k` choose, `Enter` open a note or fold and unfold a folder, `h` `l` fold and unfold (`h` also goes up to the folder), `Tab` or `Esc` close |
@@ -111,6 +111,44 @@ notrium has three screens, Home, Editor and Graph, shown as tabs along the top.
 
 On Home and Graph, `1`, `2` and `3` switch tabs, and `2` returns to the note you were writing with the cursor where you left it.
 Copying uses `clip.exe` on WSL, `pbcopy` on macOS and `wl-copy`, `xclip` or `xsel` on Linux, and is also sent to the terminal as an OSC 52 sequence.
+
+### Your own keys
+
+The editor's keys can be changed in `~/.config/notrium/config.toml`, the same file for every vault.
+It is read from `$XDG_CONFIG_HOME/notrium/config.toml` if that variable is set, and from `%APPDATA%\notrium\config.toml` on Windows.
+Each table binds keys to actions, and a key you do not mention keeps its standard action.
+
+```toml
+[keys.insert]            # while writing
+"C-a" = "first_nonblank"
+"C-f" = "move_right"
+
+[keys.normal]
+"H" = "first_nonblank"
+"L" = "line_end"
+"g e" = "last_line"      # keys pressed one after another, with spaces between
+"x" = "none"             # take a standard key away
+
+[keys.global]            # Ctrl and Alt keys that work in every mode
+"C-w" = "save"
+```
+
+Keys are written as `a`, `A`, `$`, `C-a` (Ctrl), `A-x` (Alt), `S-Tab` (Shift), `Esc`, `Enter`, `Tab`, `Space`, `Backspace`, `Delete`, `Left`, `Right`, `Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown`, or `F1` to `F12`.
+`[keys.visual]` binds keys for visual mode, which also moves with the keys of normal mode.
+A key in insert mode has to work on its own, so a pair such as `j k` cannot leave insert mode.
+Home, Graph and the tree of notes keep their own keys.
+If something in the file cannot be used, the status line says what when notrium starts, and that key stays as it was.
+`?` shows the keys as they are set.
+
+| Where | Actions |
+| --- | --- |
+| Any mode | `move_left` `move_right` `move_up` `move_down` `line_start` `first_nonblank` `line_end` `word_forward` `word_backward` `word_end` `first_line` `last_line` `search_next` `search_previous` `normal_mode`, and `save` `home` `graph` `building` `toggle_preview` `new_note` `delete_note` `files` `help` `search` |
+| Normal mode | `insert` `append` `append_line_end` `insert_line_start` `open_below` `open_above` `delete_char` `delete_line` `delete_to_line_end` `change_to_line_end` `join_lines` `undo` `copy_line` `copy_code_block` `command_line` `find` `visual` |
+| Visual mode | `delete_selection` `copy_selection` `visual` |
+| Insert mode | `backspace` `delete_char` `newline` `break_line` `indent` `outdent` |
+
+`search` opens the search of every note, as `/` does.
+`find`, which has no key of its own, works like Vim's `/`: type a word and the cursor goes to it in this note, `n` and `N` go on to the next, and the search lists the notes that contain it.
 
 ### Obsidian vaults
 

@@ -12,6 +12,7 @@ mod tests;
 use crate::{
     backup,
     editor::Editor,
+    keymap::{KeyTables, Keymap},
     settings::Settings,
     theme::ThemeId,
     vault::{self, Vault},
@@ -29,6 +30,8 @@ pub(crate) struct App {
     pub settings: Settings,
     pub backup: backup::GitBackup,
     pub view: ViewState,
+    /// What each key does in the editor.
+    pub keys: Keymap,
     caches: AppCaches,
 }
 
@@ -55,6 +58,7 @@ impl App {
             settings: settings.unwrap_or_default(),
             backup: backup.unwrap_or_default(),
             view: ViewState::new(status, theme, motion),
+            keys: Keymap::with_user(&KeyTables::default()).0,
             caches: AppCaches::default(),
         }
     }
@@ -62,6 +66,13 @@ impl App {
     pub(crate) fn set_status(&mut self, status: String) {
         self.view.status = status;
         self.view.status_until = Some(Instant::now() + Duration::from_secs(2));
+    }
+
+    /// A message that needs longer to read than a status, such as what in
+    /// the config could not be used.
+    pub(crate) fn warn(&mut self, warning: String) {
+        self.view.status = warning;
+        self.view.status_until = Some(Instant::now() + Duration::from_secs(10));
     }
 
     pub(crate) fn calendar_for(&self, folder: &vault::Folder) -> bool {

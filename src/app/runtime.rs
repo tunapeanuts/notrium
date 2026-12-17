@@ -121,6 +121,7 @@ impl App {
                 if let Some(storeys) = metrics.graph_storeys {
                     self.view.graph_storeys = storeys;
                 }
+                self.view.help_hidden = metrics.help_hidden.unwrap_or(0);
                 needs_draw = false;
             }
             if event::poll(self.frame_interval())? {

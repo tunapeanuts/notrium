@@ -14,19 +14,24 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{chips, truncate};
 use crate::{
-    App, OVERLAY_MS, Overlay, fx,
+    App, OVERLAY_MS, Overlay,
+    editor::Mode,
+    fx,
+    keymap::{Action, Keymap},
     theme::{APSE, GRANITE, IVORY, MORTAR, NAVE, RUST, SAND, SHADOW, TAWNY, ease_out_cubic, mix},
 };
 
-pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
+/// Draws `overlay` over the screen. For the help, returns how many of its
+/// rows did not fit, so keys can scroll it no further than that.
+pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) -> Option<usize> {
     let t = app.progress(app.view.anim.overlay_at, OVERLAY_MS);
     fx::dim(frame.buffer_mut(), area, 0.6 * ease_out_cubic(t));
 
     let (width, height, accent, title) = match overlay {
         Overlay::Search { .. } => (100, 20, TAWNY, "Search the vault"),
         Overlay::NewNote { .. } => (60, 10, TAWNY, "New note"),
-        Overlay::DeleteConfirm => (56, 9, RUST, "Remove note"),
-        Overlay::Help => (84, 30, TAWNY, "Help"),
+        Overlay::DeleteConfirm { .. } => (56, 9, RUST, "Remove note"),
+        Overlay::Help => (84, help_height(app), TAWNY, "Help"),
     };
     let width = width.min(area.width.saturating_sub(4));
     let height = height.min(area.height.saturating_sub(2));
@@ -62,7 +67,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
     let inner = block.inner(pop).inner(Margin::new(1, 0));
     frame.render_widget(block, pop);
     if inner.height == 0 || inner.width < 4 {
-        return;
+        return None;
     }
     match overlay {
         Overlay::Search {
@@ -71,9 +76,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, overlay: &Overlay) {
             selected,
         } => draw_search(frame, inner, app, query, results, *selected),
         Overlay::NewNote { title } => draw_new(frame, inner, app, title),
-        Overlay::DeleteConfirm => draw_delete(frame, inner, app),
-        Overlay::Help => draw_help(frame, inner),
+        Overlay::DeleteConfirm { index } => draw_delete(frame, inner, app, *index),
+        Overlay::Help => return Some(draw_help(frame, inner, app)),
     }
+    None
 }
 
 fn caret(color: Color) -> Span<'static> {
@@ -313,11 +319,11 @@ fn draw_new(frame: &mut Frame, area: Rect, app: &App, title: &str) {
     );
 }
 
-fn draw_delete(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_delete(frame: &mut Frame, area: Rect, app: &App, index: usize) {
     let name = app
         .vault
         .notes
-        .get(app.view.writing)
+        .get(index)
         .map(|note| note.title.as_str())
         .unwrap_or("this note");
     let [_, question, detail, _, buttons] = area.layout(&Layout::vertical([
@@ -356,14 +362,22 @@ fn draw_delete(frame: &mut Frame, area: Rect, app: &App) {
     );
 }
 
-fn draw_help(frame: &mut Frame, area: Rect) {
-    let sections: &[(&str, &[(&str, &str)])] = &[
+/// The help's rows: a section's name on its first row, the keys, what
+/// they do; and an empty row between sections.
+fn help_rows(app: &App) -> Vec<(&'static str, String, &'static str)> {
+    let fixed = |rows: &[(&str, &'static str)]| -> Vec<(String, &'static str)> {
+        rows.iter()
+            .map(|&(keys, meaning)| (keys.to_owned(), meaning))
+            .collect()
+    };
+    let sections: Vec<(&str, Vec<(String, &str)>)> = vec![
         (
             "HOME",
-            &[
+            fixed(&[
                 ("n", "new note"),
                 ("/", "search titles and text"),
                 ("j k  ↵", "choose a folder or note · open it"),
+                ("d", "delete the chosen note, after asking"),
                 ("h l  Tab", "move between folders and notes"),
                 ("c", "toggle Calendar / Notes for this folder"),
                 ("h l  j k", "in Calendar: day / week"),
@@ -372,11 +386,11 @@ fn draw_help(frame: &mut Frame, area: Rect) {
                 ("g  1 2 3", "graph · switch screens"),
                 ("2", "back to the note being written"),
                 ("t  ^T", "switch theme (Ctrl+T works everywhere)"),
-            ],
+            ]),
         ),
         (
             "COMMAND",
-            &[
+            fixed(&[
                 (":w :q :wq", "save · home · save and quit"),
                 (":new :delete", "create · remove this note"),
                 (":graph :preview", "graph · preview"),
@@ -384,35 +398,12 @@ fn draw_help(frame: &mut Frame, area: Rect) {
                 (":backup on/off", "local Git snapshots for this vault"),
                 (":backup now", "commit saved notes now"),
                 (":backup interval", "e.g. 5m; also :backup status"),
-            ],
+            ]),
         ),
-        (
-            "EDITOR",
-            &[
-                (
-                    "i a A I o O",
-                    "insert · append at cursor/end · start/above/below",
-                ),
-                ("Esc", "back to Normal"),
-                ("h j k l  w b e", "move by character, line, or word"),
-                ("0 ^ $  gg G", "line start/first text/end · file ends"),
-                ("x dd D C J u", "delete · change to end · join · undo"),
-                ("v  d", "select · delete selection"),
-                ("^S ^P ^G", "save · preview · graph"),
-                (":q  ^O", "back to Home to choose another note"),
-                (":b  ^B", "back into this note's building in the Graph"),
-                ("↵", "lists and quotes carry on · twice ends the list"),
-                ("Tab ⇧Tab", "nest a list item · bring it back out"),
-                ("Tab", "Normal: the tree of folders and notes"),
-                (
-                    "yc  yy  v…y",
-                    "copy the code block · the line · the selection",
-                ),
-            ],
-        ),
+        ("EDITOR", editor_help(&app.keys)),
         (
             "GRAPH",
-            &[
+            fixed(&[
                 ("h j k l", "plan: what stands beside · inside: the piece"),
                 ("H J K L", "plan: the building beside, past the figures"),
                 ("↵", "into the building · open a figure or a piece"),
@@ -420,30 +411,46 @@ fn draw_help(frame: &mut Frame, area: Rect) {
                 ("g  G", "the first building · the last (inside: piece)"),
                 ("Esc", "out to the town plan · back where you came from"),
                 ("2  1", "back to the note being written · home"),
-            ],
+            ]),
         ),
     ];
     let mut rows = Vec::new();
     for (name, keys) in sections {
-        for (i, (key, meaning)) in keys.iter().enumerate() {
-            rows.push(Row::new(vec![
-                Cell::from(if i == 0 { *name } else { "" }).style(Style::new().fg(TAWNY).bold()),
-                Cell::from(Line::from(Span::styled(
-                    *key,
-                    Style::new().fg(IVORY).bold(),
-                ))),
-                Cell::from(Span::styled(
-                    *meaning,
-                    Style::new().fg(mix(GRANITE, IVORY, 0.35)),
-                )),
-            ]));
+        if !rows.is_empty() {
+            rows.push(("", String::new(), ""));
         }
-        rows.push(Row::new(vec![Cell::from(""); 3]));
+        for (i, (key, meaning)) in keys.into_iter().enumerate() {
+            rows.push((if i == 0 { name } else { "" }, key, meaning));
+        }
     }
+    rows
+}
+
+/// The rows of the help, with the footer and the border.
+fn help_height(app: &App) -> u16 {
+    u16::try_from(help_rows(app).len() + 3).unwrap_or(u16::MAX)
+}
+
+/// Draws the help scrolled down by the view's `help_scroll`, and returns
+/// how many of its rows did not fit.
+fn draw_help(frame: &mut Frame, area: Rect, app: &App) -> usize {
+    let rows = help_rows(app);
     let [table_area, footer] = area.layout(&Layout::vertical([
         Constraint::Min(0),
         Constraint::Length(1),
     ]));
+    let hidden = rows.len().saturating_sub(usize::from(table_area.height));
+    let scroll = app.view.help_scroll.min(hidden);
+    let rows = rows.into_iter().skip(scroll).map(|(name, key, meaning)| {
+        Row::new(vec![
+            Cell::from(name).style(Style::new().fg(TAWNY).bold()),
+            Cell::from(Line::from(Span::styled(key, Style::new().fg(IVORY).bold()))),
+            Cell::from(Span::styled(
+                meaning,
+                Style::new().fg(mix(GRANITE, IVORY, 0.35)),
+            )),
+        ])
+    });
     frame.render_widget(
         Table::new(
             rows,
@@ -456,16 +463,125 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         .column_spacing(1),
         table_area,
     );
-    frame.render_widget(
-        Line::from(vec![
-            Span::styled(
-                "Every note is a plain Markdown file.  ",
-                Style::new().fg(GRANITE),
-            ),
-            Span::styled("Esc", Style::new().fg(TAWNY).bold()),
-            Span::styled(" closes", Style::new().fg(GRANITE)),
-        ])
-        .centered(),
-        footer,
+    let mut keys = Vec::new();
+    if hidden > 0 {
+        keys.push(Span::styled("j k", Style::new().fg(TAWNY).bold()));
+        keys.push(Span::styled(" scroll  ", Style::new().fg(GRANITE)));
+    }
+    keys.push(Span::styled("Esc", Style::new().fg(TAWNY).bold()));
+    keys.push(Span::styled(" closes", Style::new().fg(GRANITE)));
+    // Where the keys can be changed, shortened before the keys are.
+    let room = usize::from(footer.width).saturating_sub(Line::from(keys.clone()).width() + 2);
+    let config = truncate(&format!("Your own keys: {}", config_path()), room);
+    keys.insert(
+        0,
+        Span::styled(format!("{config}  "), Style::new().fg(GRANITE)),
     );
+    frame.render_widget(Line::from(keys).centered(), footer);
+    hidden
+}
+
+/// The editor's part of the help, each row with whatever keys the keymap
+/// gives its actions now.
+fn editor_help(keys: &Keymap) -> Vec<(String, &'static str)> {
+    use Action::*;
+    let (n, i, v) = (Mode::Normal, Mode::Insert, Mode::Visual);
+    let join = |actions: &[(Mode, Action)]| {
+        actions
+            .iter()
+            .filter_map(|&(mode, action)| keys.label(mode, action))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let rows = [
+        (
+            join(&[
+                (n, Insert),
+                (n, Append),
+                (n, AppendLineEnd),
+                (n, InsertLineStart),
+                (n, OpenBelow),
+                (n, OpenAbove),
+            ]),
+            "insert · append at cursor/end · start · below/above",
+        ),
+        (join(&[(i, NormalMode)]), "back to Normal"),
+        (
+            format!(
+                "{}  {}",
+                join(&[(n, MoveLeft), (n, MoveDown), (n, MoveUp), (n, MoveRight)]),
+                join(&[(n, WordForward), (n, WordBackward), (n, WordEnd)])
+            ),
+            "move by character, line, or word",
+        ),
+        (
+            format!(
+                "{}  {}",
+                join(&[(n, LineStart), (n, FirstNonblank), (n, LineEnd)]),
+                join(&[(n, FirstLine), (n, LastLine)])
+            ),
+            "line start/first text/end · file ends",
+        ),
+        (
+            join(&[(i, LineStart), (i, LineEnd)]),
+            "Insert too: line start · end",
+        ),
+        (
+            join(&[
+                (n, DeleteChar),
+                (n, DeleteLine),
+                (n, DeleteToLineEnd),
+                (n, ChangeToLineEnd),
+                (n, JoinLines),
+                (n, Undo),
+            ]),
+            "delete · change to end · join · undo",
+        ),
+        (
+            join(&[(n, Visual), (v, DeleteSelection), (v, CopySelection)]),
+            "select · delete or copy the selection",
+        ),
+        (
+            join(&[(n, CopyCodeBlock), (n, CopyLine)]),
+            "copy the code block · the line",
+        ),
+        (
+            join(&[(n, Save), (n, TogglePreview), (n, Graph)]),
+            "save · preview · graph",
+        ),
+        (
+            format!(":q  {}", join(&[(n, Home)])),
+            "back to Home to choose another note",
+        ),
+        (
+            format!(":b  {}", join(&[(n, Building)])),
+            "back into this note's building in the Graph",
+        ),
+        (
+            join(&[(i, Newline)]),
+            "lists and quotes carry on · twice ends the list",
+        ),
+        (
+            join(&[(i, Indent), (i, Outdent)]),
+            "nest a list item · bring it back out",
+        ),
+        (join(&[(n, Files)]), "Normal: the tree of folders and notes"),
+    ];
+    rows.into_iter()
+        .filter(|(keys, _)| !keys.trim().is_empty())
+        .map(|(keys, meaning)| (keys.trim().to_owned(), meaning))
+        .collect()
+}
+
+/// Where the config is, written short.
+fn config_path() -> String {
+    let Some(path) = crate::config::path() else {
+        return "config.toml".into();
+    };
+    match std::env::var_os("HOME")
+        .and_then(|home| path.strip_prefix(home).ok().map(|rest| rest.to_owned()))
+    {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
 }

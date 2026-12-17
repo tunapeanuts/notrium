@@ -32,6 +32,11 @@ pub enum EditorAction {
     TogglePreview,
     NewNote,
     DeleteNote,
+    /// The tree of folders and notes beside the page.
+    Files,
+    Help,
+    /// The search across every note.
+    SearchNotes,
     Backup(String),
     /// Text for the clipboard, and what it is, for the status line.
     Copy {
@@ -63,7 +68,8 @@ pub struct Editor {
     /// Increments whenever the buffer text changes; render caches use it.
     pub revision: u64,
     command: String,
-    pending: Option<char>,
+    /// Keys pressed so far toward a binding of several, such as `g g`.
+    pending: Vec<crate::keymap::Key>,
     visual_anchor: Option<(usize, usize)>,
     search_query: String,
     history: Vec<Snapshot>,
@@ -82,7 +88,7 @@ impl Editor {
             modified: false,
             revision: 0,
             command: String::new(),
-            pending: None,
+            pending: Vec::new(),
             visual_anchor: None,
             search_query: String::new(),
             history: Vec::new(),

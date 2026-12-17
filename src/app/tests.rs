@@ -418,7 +418,10 @@ fn create_edit_search_and_delete_persist_to_markdown() {
         app.handle_key(key(KeyCode::Char(ch))).unwrap();
     }
     app.handle_key(key(KeyCode::Enter)).unwrap();
-    assert!(matches!(app.view.overlay, Some(Overlay::DeleteConfirm)));
+    assert!(matches!(
+        app.view.overlay,
+        Some(Overlay::DeleteConfirm { .. })
+    ));
     app.handle_key(key(KeyCode::Char('y'))).unwrap();
     assert!(!path.join("日本語.md").exists());
     fs::remove_dir_all(path).unwrap();
@@ -638,5 +641,109 @@ fn force_quit_discards_changes_since_last_save() {
     assert_eq!(app.view.screen, Screen::Vestibule);
     assert_eq!(fs::read_to_string(path.join("Draft.md")).unwrap(), saved);
     assert!(!app.editor.modified);
+    fs::remove_dir_all(path).unwrap();
+}
+
+fn ctrl(ch: char) -> KeyEvent {
+    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
+}
+
+fn vault_of(titles: &[&str]) -> PathBuf {
+    let path = env::temp_dir().join(format!(
+        "notrium-app-test-{}-{}",
+        std::process::id(),
+        NEXT_TEST.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir_all(&path).unwrap();
+    for title in titles {
+        fs::write(
+            path.join(format!("{title}.md")),
+            format!("  {title} line\n"),
+        )
+        .unwrap();
+    }
+    path
+}
+
+#[test]
+fn home_deletes_the_chosen_note_after_asking() {
+    let path = vault_of(&["Alpha", "Beta", "Gamma"]);
+    let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
+    let title = |app: &App, index: usize| app.vault.notes[index].title.clone();
+    let gamma = (0..3).find(|&index| title(&app, index) == "Gamma").unwrap();
+    app.open_note(gamma).unwrap();
+    app.handle_key(ctrl('o')).unwrap();
+    assert_eq!(app.view.screen, Screen::Vestibule);
+    app.view.home_on_folders = false;
+    let listed = app.vault.notes_in(&vault::Folder::All);
+    let chosen = listed
+        .iter()
+        .position(|&index| title(&app, index) != "Gamma")
+        .unwrap();
+    app.view.home_selected = chosen;
+    let doomed = path.join(format!("{}.md", title(&app, listed[chosen])));
+
+    app.handle_key(key(KeyCode::Char('d'))).unwrap();
+    assert!(matches!(
+        app.view.overlay,
+        Some(Overlay::DeleteConfirm { index }) if index == listed[chosen]
+    ));
+    // Esc keeps the note.
+    app.handle_key(key(KeyCode::Esc)).unwrap();
+    assert!(app.view.overlay.is_none());
+    assert!(doomed.exists());
+
+    app.handle_key(key(KeyCode::Char('d'))).unwrap();
+    app.handle_key(key(KeyCode::Char('y'))).unwrap();
+    assert!(!doomed.exists());
+    assert_eq!(app.vault.notes.len(), 2);
+    // The note being written is still the one on the page.
+    assert_eq!(title(&app, app.view.writing), "Gamma");
+    assert_eq!(app.editor.body(), "  Gamma line\n");
+    fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn the_users_keys_reach_the_editor() {
+    let path = vault_of(&["Alpha"]);
+    let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
+    let (keys, warnings) = crate::keymap::Keymap::with_user(&crate::keymap::KeyTables {
+        global: [("C-w".into(), "save".into())].into(),
+        insert: [("C-a".into(), "first_nonblank".into())].into(),
+        ..Default::default()
+    });
+    assert!(warnings.is_empty(), "{warnings:?}");
+    app.keys = keys;
+    app.open_note(0).unwrap();
+    app.handle_key(key(KeyCode::Char('A'))).unwrap();
+    app.handle_key(ctrl('a')).unwrap();
+    assert_eq!((app.editor.mode, app.editor.col), (Mode::Insert, 2));
+    app.handle_key(key(KeyCode::Char('>'))).unwrap();
+    app.handle_key(ctrl('w')).unwrap();
+    assert_eq!(
+        fs::read_to_string(path.join("Alpha.md")).unwrap(),
+        "  >Alpha line\n"
+    );
+    fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn the_help_scrolls_as_far_as_its_end() {
+    let path = vault_of(&["Alpha"]);
+    let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
+    app.handle_key(key(KeyCode::Char('?'))).unwrap();
+    assert!(matches!(app.view.overlay, Some(Overlay::Help)));
+    // As the last draw found it: five rows below the bottom.
+    app.view.help_hidden = 5;
+    for _ in 0..7 {
+        app.handle_key(key(KeyCode::Char('j'))).unwrap();
+    }
+    assert_eq!(app.view.help_scroll, 5);
+    app.handle_key(key(KeyCode::Up)).unwrap();
+    assert_eq!(app.view.help_scroll, 4);
+    assert!(matches!(app.view.overlay, Some(Overlay::Help)));
+    app.handle_key(key(KeyCode::Esc)).unwrap();
+    assert!(app.view.overlay.is_none());
+    assert_eq!(app.view.help_scroll, 0);
     fs::remove_dir_all(path).unwrap();
 }
