@@ -1,4 +1,5 @@
-//! Resolved WikiLinks and reverse links for the town and its details pane.
+//! Resolved links, `[[WikiLinks]]` and Markdown links to notes, and the
+//! reverse links, for the town and its details pane.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -49,8 +50,15 @@ impl LinkIndex {
                     .trim_end_matches(".md")
                     .replace('\\', "/")
                     .to_lowercase();
+                // A path that names no note falls back to its last part,
+                // as the Graph's roads do.
                 let candidates = if backlink_key.contains('/') {
-                    by_path.get(&backlink_key)
+                    by_path.get(&backlink_key).or_else(|| {
+                        backlink_key
+                            .rsplit('/')
+                            .next()
+                            .and_then(|name| by_title.get(name))
+                    })
                 } else {
                     by_title.get(&backlink_key)
                 };

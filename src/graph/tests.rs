@@ -293,3 +293,37 @@ fn keys_move_within_a_building_and_across_the_plan() {
     assert_eq!(town.toward(0, -across, -down, false), None);
     assert_eq!(town.toward(0, across, down, true), None);
 }
+
+#[test]
+fn markdown_links_raise_roads_and_backlinks() {
+    let root = std::env::temp_dir().join(format!("notrium-md-links-{}", std::process::id()));
+    fs::create_dir_all(root.join("Architecture")).unwrap();
+    fs::create_dir_all(root.join("Notes")).unwrap();
+    fs::write(root.join("Architecture/Gothic.md"), "# Gothic\n").unwrap();
+    fs::write(root.join("Promise.md"), "# Promise\n").unwrap();
+    // By name, by a path from the note's folder, and by a path from the
+    // vault, as Obsidian can write it.
+    fs::write(
+        root.join("Notes/Index.md"),
+        "- [Promise](Promise.md)\n- [Gothic](../Architecture/Gothic.md)\n- [Again](Architecture/Gothic.md)\n",
+    )
+    .unwrap();
+    let vault = Vault::open(root.clone()).unwrap();
+    let find = |title: &str| {
+        vault
+            .notes
+            .iter()
+            .position(|note| note.title == title)
+            .unwrap()
+    };
+    let (index, gothic, promise) = (find("Index"), find("Gothic"), find("Promise"));
+    let mut roads = directed_links(&vault);
+    roads.sort_unstable();
+    let mut expected = vec![(index, gothic), (index, promise)];
+    expected.sort_unstable();
+    assert_eq!(roads, expected);
+    let links = LinkIndex::new(&vault);
+    assert_eq!(links.incoming(gothic), &[index]);
+    assert_eq!(links.incoming(promise), &[index]);
+    fs::remove_dir_all(root).unwrap();
+}

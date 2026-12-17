@@ -367,7 +367,8 @@ impl Vault {
             return Err(error);
         }
 
-        let links = wiki_links(&body);
+        let folder = self.notes[index].path.parent().unwrap_or(Path::new(""));
+        let links = note_links(&body, folder);
         let note = &mut self.notes[index];
         self.total_words -= note.words();
         if note.links != links {
@@ -495,24 +496,175 @@ fn fuzzy_distance(title: &str, query: &str) -> Option<usize> {
     Some(distance)
 }
 
-/// Extracts unique Obsidian-style `[[note]]` targets. Aliases and headings are omitted.
-pub fn wiki_links(body: &str) -> Vec<String> {
-    let mut links = Vec::new();
+/// The notes a body links to, each once, in the order they first appear:
+/// Obsidian-style `[[note]]` targets, and the `.md` files that Markdown
+/// links such as `[text](note.md)` point to. `folder` is the note's own
+/// folder in the vault, which a Markdown link's path starts from. Aliases,
+/// headings and the `.md` are left off the targets.
+pub fn note_links(body: &str, folder: &Path) -> Vec<String> {
+    let mut found = wiki_targets(body);
+    found.extend(markdown_targets(body, folder));
+    found.sort_by_key(|&(at, _)| at);
     let mut seen = HashSet::new();
-    let mut remaining = body;
-    while let Some(open) = remaining.find("[[") {
-        remaining = &remaining[open + 2..];
-        let Some(close) = remaining.find("]]") else {
+    found
+        .into_iter()
+        .map(|(_, target)| target)
+        .filter(|target| seen.insert(target.to_lowercase()))
+        .collect()
+}
+
+/// `[[note]]` targets, with where each starts in the body.
+fn wiki_targets(body: &str) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(open) = body[at..].find("[[") {
+        let start = at + open + 2;
+        let Some(close) = body[start..].find("]]") else {
             break;
         };
-        let raw = &remaining[..close];
+        let raw = &body[start..start + close];
         let target = raw.split(['|', '#', '^']).next().unwrap_or("").trim();
-        if !target.is_empty() && seen.insert(target.to_lowercase()) {
-            links.push(target.to_string());
+        if !target.is_empty() {
+            found.push((start, target.to_string()));
         }
-        remaining = &remaining[close + 2..];
+        at = start + close + 2;
     }
-    links
+    found
+}
+
+/// The notes Markdown links point to, with where each starts in the body.
+/// Links in code, fenced or inline, are only examples and are passed over.
+fn markdown_targets(body: &str, folder: &Path) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    let mut fence: Option<&str> = None;
+    let mut line_start = 0;
+    for line in body.split_inclusive('\n') {
+        let start = line_start;
+        line_start += line.len();
+        let trimmed = line.trim_start();
+        if let Some(open) = fence {
+            if trimmed.starts_with(open) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some(open) = ["```", "~~~"]
+            .into_iter()
+            .find(|open| trimmed.starts_with(open))
+        {
+            fence = Some(open);
+            continue;
+        }
+        // Between backticks is inline code: every other part.
+        let mut part_start = start;
+        for (i, part) in line.split('`').enumerate() {
+            if i % 2 == 0 {
+                let mut at = 0;
+                while let Some(open) = part[at..].find("](") {
+                    at += open + 2;
+                    if let Some(target) =
+                        link_destination(&part[at..]).and_then(|path| local_note(path, folder))
+                    {
+                        found.push((part_start + at, target));
+                    }
+                }
+            }
+            part_start += part.len() + 1;
+        }
+    }
+    found
+}
+
+/// A link's destination, read from just after its `(`: `<written so>`, or
+/// up to a space before a title or the `)` that closes the link.
+fn link_destination(rest: &str) -> Option<&str> {
+    let rest = rest.trim_start_matches(' ');
+    if let Some(inner) = rest.strip_prefix('<') {
+        let end = inner.find(['>', '\n'])?;
+        return inner[end..].starts_with('>').then(|| &inner[..end]);
+    }
+    let mut depth = 0usize;
+    for (i, ch) in rest.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(&rest[..i]),
+            ')' => depth -= 1,
+            ' ' | '\t' | '\n' if depth == 0 => return Some(&rest[..i]),
+            '\n' => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The note a link's destination names, if it is a `.md` file rather than
+/// a web address: by name alone, as `[[note]]` would be, when no folder is
+/// written, and otherwise as a path from `folder` (or from the vault, if
+/// it begins with `/`).
+fn local_note(destination: &str, folder: &Path) -> Option<String> {
+    let path = destination.split(['#', '?']).next()?;
+    // A scheme such as `https:` comes before any slash.
+    if path.split('/').next()?.contains(':') {
+        return None;
+    }
+    let path = percent_decode(path).replace('\\', "/");
+    let cut = path.len().checked_sub(3)?;
+    if !path.is_char_boundary(cut) || !path[cut..].eq_ignore_ascii_case(".md") {
+        return None;
+    }
+    let stem = &path[..cut];
+    let name = stem.rsplit('/').next()?;
+    if matches!(name, "" | "." | "..") {
+        return None;
+    }
+    if !stem.contains('/') {
+        return Some(stem.to_owned());
+    }
+    let mut parts: Vec<String> = if stem.starts_with('/') {
+        Vec::new()
+    } else {
+        folder
+            .components()
+            .filter_map(|part| match part {
+                Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect()
+    };
+    for part in stem.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part.to_owned()),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// `%20` and the like back to the characters they stand for.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = text
+            .get(i + 1..i + 3)
+            .filter(|hex| bytes[i] == b'%' && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match byte {
+            Some(byte) => {
+                out.push(byte);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn scan_directory(
@@ -549,7 +701,7 @@ fn scan_directory(
             notes.push(Note {
                 path: relative.to_path_buf(),
                 title,
-                links: wiki_links(&body),
+                links: note_links(&body, relative.parent().unwrap_or(Path::new(""))),
                 search_filter: (!cache).then(|| BodyFilter::from_text(&body)),
                 words: word_count(&body),
                 excerpt: first_prose_line(&body),
@@ -712,10 +864,39 @@ mod tests {
     #[test]
     fn extracts_wiki_targets_without_aliases_or_headings() {
         assert_eq!(
-            wiki_links(
-                "[[Rose Window|glass]] [[Rose Window#Design]] [[Gothic/Arch#Shape|arch]] [[#Local]]"
+            note_links(
+                "[[Rose Window|glass]] [[Rose Window#Design]] [[Gothic/Arch#Shape|arch]] [[#Local]]",
+                Path::new("")
             ),
             vec!["Rose Window", "Gothic/Arch"]
+        );
+    }
+
+    #[test]
+    fn reads_markdown_links_to_notes_as_markdown_does() {
+        let body = "\
+- [Actix周辺知識まとめ](Actix周辺知識まとめ.md) — Promise と Future
+- [ESMとCJS](<ESMとCJS.md>) and [[Rose Window]]
+- [Arch](../Gothic/Arch.md#Shape \"the arch\") [Nave](./Nave%20Plan.md)
+- [Vault root](/Index.md) [Note (1)](Note%20(1).md)
+- [Web](https://example.com/page.md) [Image](plan.png) [Mail](mailto:a@b.md)
+- `[In code](Code.md)` and the [same note](actix周辺知識まとめ.md)
+
+```markdown
+[In a block](Block.md)
+```
+";
+        assert_eq!(
+            note_links(body, Path::new("Architecture/Notes")),
+            vec![
+                "Actix周辺知識まとめ",
+                "ESMとCJS",
+                "Rose Window",
+                "Architecture/Gothic/Arch",
+                "Architecture/Notes/Nave Plan",
+                "Index",
+                "Note (1)",
+            ]
         );
     }
 
