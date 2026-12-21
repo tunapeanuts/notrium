@@ -12,7 +12,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use super::{
-    Scene, bay, chips, dubrovnik, edinburgh, pane, relative_time, tokyo, truncate, venice,
+    Scene, bay, chips, dubrovnik, edinburgh, fuji, pane, relative_time, tokyo, truncate, venice,
 };
 use crate::{
     App, calendar,
@@ -60,6 +60,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
             ThemeId::Venice => venice::panorama(frame, area, horizon, app.view.anim.clock),
             ThemeId::Dubrovnik => dubrovnik::panorama(frame, area, horizon, app.view.anim.clock),
             ThemeId::MidnightTokyo => tokyo::panorama(frame, area, horizon, app.view.anim.clock),
+            ThemeId::MountFuji => fuji::panorama(frame, area, horizon, app.view.anim.clock),
         }
         Rect::new(
             area.x + (area.width - width) / 2,

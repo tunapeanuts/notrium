@@ -8,6 +8,7 @@ mod dubrovnik;
 mod edinburgh;
 mod facade;
 mod files;
+mod fuji;
 mod home;
 pub(crate) mod markdown;
 mod math;
@@ -170,6 +171,15 @@ const TOKYO: [&str; 4] = [
     "############",
 ];
 
+/// Fuji the same way: its flat summit and long slopes, and the pagoda on
+/// the right, its spire over a roof.
+const FUJI: [&str; 4] = [
+    "....##....#.",
+    "...####..###",
+    "..######..#.",
+    "############",
+];
+
 /// The theme's mark as one row of Braille cells.
 pub fn mark(theme: ThemeId) -> String {
     let rows = match theme {
@@ -178,6 +188,7 @@ pub fn mark(theme: ThemeId) -> String {
         ThemeId::Venice => DOME,
         ThemeId::Dubrovnik => MINCETA,
         ThemeId::MidnightTokyo => TOKYO,
+        ThemeId::MountFuji => FUJI,
     };
     // Dot bits of a Braille cell, by (column, row) within the cell.
     const BITS: [[u32; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];

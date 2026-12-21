@@ -31,9 +31,14 @@ fn theme_switch_changes_palette_and_backdrop() {
     assert_eq!(dubrovnik[(0, 0)].bg, Color::Rgb(12, 18, 26));
     app.view.theme = crate::theme::ThemeId::MidnightTokyo;
     terminal.draw(|frame| draw(frame, &app)).unwrap();
-    let tokyo = terminal.backend().buffer();
-    assert_ne!(dubrovnik, *tokyo);
+    let tokyo = terminal.backend().buffer().clone();
+    assert_ne!(dubrovnik, tokyo);
     assert_eq!(tokyo[(0, 0)].bg, Color::Rgb(10, 11, 20));
+    app.view.theme = crate::theme::ThemeId::MountFuji;
+    terminal.draw(|frame| draw(frame, &app)).unwrap();
+    let fuji = terminal.backend().buffer();
+    assert_ne!(tokyo, *fuji);
+    assert_eq!(fuji[(0, 0)].bg, Color::Rgb(15, 17, 28));
 }
 
 #[test]

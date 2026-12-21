@@ -25,7 +25,7 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 - **Daily calendar.** Show any folder as a month calendar. Notes named by date (`2026-06-15.md`) are marked on it, and choosing an empty day creates that day's note.
 - **Local Git backups.** Optionally commit the vault's Markdown to Git a little while after you stop writing. Nothing is ever pushed.
 - **Obsidian import.** Copy a vault, with its attachments and `.obsidian` settings, into a new folder without changing a byte.
-- **Themes.** Four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh on a summer evening, Venice under thin cloud and Dubrovnik on a summer afternoon. Tokyo at midnight joins them as a special theme. The motion is slow and calm, and `--no-motion` turns it off.
+- **Themes.** The main themes are four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh on a summer evening, Venice under thin cloud and Dubrovnik on a summer afternoon. Beyond Europe there are famous places in Japan: Tokyo at midnight and Mount Fuji in spring. The motion is slow and calm, and `--no-motion` turns it off.
 
 ## The editor
 
@@ -34,6 +34,7 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 ## Themes
 
 Each theme is a place at an hour of the day, with its own colours, its own mark in the header, a scene behind Home, and faint lines behind the page.
+The main themes are four places in old Europe.
 
 <table>
   <tr>
@@ -46,7 +47,18 @@ Each theme is a place at an hour of the day, with its own colours, its own mark 
   </tr>
 </table>
 
-There is also a special theme from outside Europe, `midnight-tokyo`: Tokyo Tower and the city at midnight, seen from high above.
+Beyond Europe, there are also themes from famous places in Japan.
+
+<details>
+<summary><b>Japan</b>: Tokyo at midnight and Mount Fuji in spring</summary>
+<br>
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/home-midnight-tokyo.png" alt="Tokyo Tower lit orange among the lights of the city at midnight, seen from high above"><br><code>midnight-tokyo</code>: Tokyo Tower and the city at midnight, seen from high above</td>
+    <td width="50%" align="center"><img src="docs/images/home-mount-fuji.png" alt="Mount Fuji under snow beyond cherry trees in bloom, with a five-storied pagoda on the right"><br><code>mount-fuji</code>: Mount Fuji beyond cherry trees in bloom and a five-storied pagoda on a spring morning</td>
+  </tr>
+</table>
+</details>
 
 Press `t` on the Home and Graph screens, or `Ctrl+T` anywhere, to move to the next theme.
 The choice is saved in the vault, and `--theme` sets one for a single session.

@@ -31,16 +31,21 @@ pub enum ThemeId {
     /// Tokyo at midnight from high above it: the indigo night, Tokyo
     /// Tower's orange lights, lit windows, and the red lights on the roofs.
     MidnightTokyo,
+    /// Mount Fuji on a spring morning over cherry trees in bloom and a
+    /// five-storied pagoda: the blue sky, Fuji's snow, the pink of the
+    /// blossom and the pagoda's vermilion.
+    MountFuji,
 }
 
 impl ThemeId {
     /// Every theme, in the order switching goes through them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::MontSaintMichel,
         Self::Edinburgh,
         Self::Venice,
         Self::Dubrovnik,
         Self::MidnightTokyo,
+        Self::MountFuji,
     ];
 
     pub fn name(self) -> &'static str {
@@ -50,6 +55,7 @@ impl ThemeId {
             Self::Venice => "venice",
             Self::Dubrovnik => "dubrovnik",
             Self::MidnightTokyo => "midnight-tokyo",
+            Self::MountFuji => "mount-fuji",
         }
     }
 
@@ -61,6 +67,7 @@ impl ThemeId {
             "venice" => Some(Self::Venice),
             "dubrovnik" => Some(Self::Dubrovnik),
             "midnight-tokyo" => Some(Self::MidnightTokyo),
+            "mount-fuji" => Some(Self::MountFuji),
             _ => None,
         }
     }
@@ -97,6 +104,7 @@ impl ThemeId {
             Self::Venice => &VENICE,
             Self::Dubrovnik => &DUBROVNIK,
             Self::MidnightTokyo => &MIDNIGHT_TOKYO,
+            Self::MountFuji => &MOUNT_FUJI,
         };
         let mut mapped = HashMap::new();
         for y in area.top()..area.bottom() {
@@ -213,6 +221,26 @@ const MIDNIGHT_TOKYO: [(Color, Color); 13] = [
     (SAND, Color::Rgb(222, 192, 162)),
     (RUST, Color::Rgb(214, 72, 88)),
     (RUBRIC, Color::Rgb(236, 110, 134)),
+];
+
+/// The stone palette as Fuji has it on a spring morning: a dark ground with
+/// the blue of the sky in it, the pink of the blossom for the accents, the
+/// morning sun for gold, the sky's blue, the green of the copper roofs and
+/// the pagoda's vermilion.
+const MOUNT_FUJI: [(Color, Color); 13] = [
+    (SHADOW, Color::Rgb(15, 17, 28)),
+    (NAVE, Color::Rgb(21, 23, 37)),
+    (APSE, Color::Rgb(35, 38, 58)),
+    (MORTAR, Color::Rgb(74, 78, 104)),
+    (GRANITE, Color::Rgb(160, 160, 174)),
+    (IVORY, Color::Rgb(244, 240, 242)),
+    (TAWNY, Color::Rgb(238, 164, 186)),
+    (GOLD, Color::Rgb(246, 204, 122)),
+    (SLATE, Color::Rgb(112, 162, 232)),
+    (SEA, Color::Rgb(112, 180, 162)),
+    (SAND, Color::Rgb(228, 204, 180)),
+    (RUST, Color::Rgb(222, 84, 64)),
+    (RUBRIC, Color::Rgb(238, 126, 140)),
 ];
 
 /// A colour moved from the stone palette to `palette`: by its nearest
@@ -335,6 +363,7 @@ mod tests {
             ThemeId::parse("Midnight-Tokyo"),
             Some(ThemeId::MidnightTokyo)
         );
+        assert_eq!(ThemeId::parse("Mount-Fuji"), Some(ThemeId::MountFuji));
         assert_eq!(ThemeId::parse("stone"), Some(ThemeId::MontSaintMichel));
         let mut buffer = Buffer::empty(Rect::new(0, 0, 1, 1));
         buffer[(0, 0)].set_bg(SEA);

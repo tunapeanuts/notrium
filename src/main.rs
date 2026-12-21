@@ -22,7 +22,7 @@ use std::{env, io, path::PathBuf, process::ExitCode};
 use theme::ThemeId;
 use vault::Vault;
 
-const USAGE: &str = "Usage: notrium VAULT_DIR [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
+const USAGE: &str = "Usage: notrium VAULT_DIR [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
 
 fn main() -> ExitCode {
     match run() {
@@ -75,14 +75,14 @@ fn run() -> io::Result<()> {
             let value = args.next().ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--theme needs mont-saint-michel, edinburgh, venice, dubrovnik or midnight-tokyo",
+                    "--theme needs mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo or mount-fuji",
                 )
             })?;
             theme_override = ThemeId::parse(&value.to_string_lossy());
             if theme_override.is_none() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "Unknown theme; use mont-saint-michel, edinburgh, venice, dubrovnik or midnight-tokyo",
+                    "Unknown theme; use mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo or mount-fuji",
                 ));
             }
         } else if arg.to_string_lossy().starts_with('-') {
