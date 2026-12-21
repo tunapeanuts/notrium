@@ -39,8 +39,8 @@ pub const THEME: Theme = Theme {
     mark: MARK,
     palette: &PALETTE,
     architecture: Architecture::Japanese,
-    panorama,
-    page: draw,
+    panorama: &panorama,
+    page: &draw,
 };
 
 /// The mark beside the name: Fuji in Braille dots, its flat summit and

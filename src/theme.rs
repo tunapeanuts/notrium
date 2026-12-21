@@ -1,6 +1,8 @@
 //! Themes, and the palette and small colour/easing helpers shared by every
 //! screen. A theme declares everything it brings as `THEME` in the module
-//! that draws its scenes; [`ThemeId::theme`] finds it there.
+//! that draws its scenes; [`ThemeId::theme`] finds it there. The writer's
+//! own themes come from files beside the config, built and loaded by
+//! [`plugin`].
 //!
 //! The colours of an abbey on a tidal island, at night: dark granite in
 //! shadow, mortar lines, parchment pages, slate roofs, the grey-green bay and
@@ -8,6 +10,8 @@
 //! that moves (a passing sun, a save, fresh ink), like the gilded archangel
 //! on the spire catching the evening. The ground is near black, the greys
 //! only faintly warm (neither blue nor brown), and nothing is paper white.
+
+pub mod plugin;
 
 use std::{cell::RefCell, collections::HashMap, fs, io, path::Path};
 
@@ -32,10 +36,17 @@ pub struct Theme {
     pub architecture: Architecture,
     /// The scene behind the Home screen, its horizon at the given row,
     /// moving with the clock.
-    pub panorama: fn(&mut Frame, Rect, u16, f64),
+    pub panorama: &'static Panorama,
     /// The faint lines behind the page in the Editor.
-    pub page: fn(&mut Frame, Rect, f64),
+    pub page: &'static Page,
 }
+
+/// How a theme draws the scene behind the Home screen: a function, or for
+/// a theme of the writer's own, the library that draws it.
+pub type Panorama = dyn Fn(&mut Frame, Rect, u16, f64) + Sync;
+
+/// How a theme draws the faint lines behind the page.
+pub type Page = dyn Fn(&mut Frame, Rect, f64) + Sync;
 
 /// Which theme the vault is drawn in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,10 +76,14 @@ pub enum ThemeId {
     /// blossom pale in the lights, paper lanterns, and Tokyo Tower's
     /// orange far off.
     Yozakura,
+    /// A theme of the writer's own, built from a file in the `themes`
+    /// folder beside the config: the one at this place among them.
+    Plugin(u16),
 }
 
 impl ThemeId {
-    /// Every theme, in the order switching goes through them.
+    /// Every theme notrium comes with, in the order switching goes through
+    /// them; the writer's own come after them, by their names.
     pub const ALL: [Self; 7] = [
         Self::MontSaintMichel,
         Self::Edinburgh,
@@ -89,7 +104,19 @@ impl ThemeId {
             Self::MidnightTokyo => &ui::tokyo::THEME,
             Self::MountFuji => &ui::fuji::THEME,
             Self::Yozakura => &ui::yozakura::THEME,
+            Self::Plugin(at) => plugin::installed()
+                .get(usize::from(at))
+                .unwrap_or(&ui::bay::THEME),
         }
+    }
+
+    /// Every theme there is: those notrium comes with, then the writer's
+    /// own.
+    pub fn every() -> impl Iterator<Item = Self> {
+        let own = plugin::installed().len().min(usize::from(u16::MAX));
+        Self::ALL
+            .into_iter()
+            .chain((0..own as u16).map(Self::Plugin))
     }
 
     pub fn name(self) -> &'static str {
@@ -102,15 +129,13 @@ impl ThemeId {
         if value == "stone" {
             return Some(Self::MontSaintMichel);
         }
-        Self::ALL.into_iter().find(|theme| theme.name() == value)
+        Self::every().find(|theme| theme.name() == value)
     }
 
     pub fn next(self) -> Self {
-        let at = Self::ALL
-            .iter()
-            .position(|&theme| theme == self)
-            .unwrap_or(0);
-        Self::ALL[(at + 1) % Self::ALL.len()]
+        let mut every = Self::every();
+        every.find(|&theme| theme == self);
+        every.next().unwrap_or_default()
     }
 
     pub fn load(root: &Path) -> Self {
@@ -130,21 +155,33 @@ impl ThemeId {
     /// rendering. The geometry is shared; the backdrop is selected separately,
     /// and a backdrop painted in its own colours keeps them.
     pub fn colorize(self, buffer: &mut Buffer, area: Rect) {
-        let painted = PAINTED.with_borrow_mut(std::mem::take);
-        let palette = self.theme().palette;
-        if palette.is_empty() {
-            return;
-        }
-        let mut mapped = HashMap::new();
-        for y in area.top()..area.bottom() {
-            for x in area.left()..area.right() {
-                if let Some(cell) = buffer.cell_mut((x, y)) {
-                    if painted.get(&(x, y)) == Some(&(cell.fg, cell.bg)) {
-                        continue;
-                    }
+        colorize_with(self.theme().palette, buffer, area);
+    }
+}
+
+/// What [`ThemeId::colorize`] does, with the palette given.
+fn colorize_with(palette: &[(Color, Color)], buffer: &mut Buffer, area: Rect) {
+    let painted = PAINTED.with_borrow_mut(std::mem::take);
+    if palette.is_empty() {
+        return;
+    }
+    let mut mapped = HashMap::new();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            if let Some(cell) = buffer.cell_mut((x, y)) {
+                // A painted colour is kept while nothing has been drawn
+                // over the cell since.
+                let kept = painted.get(&(x, y)).filter(|&&(fg, bg)| {
+                    fg.is_none_or(|fg| fg == cell.fg) && bg.is_none_or(|bg| bg == cell.bg)
+                });
+                let (keep_fg, keep_bg) =
+                    kept.map_or((false, false), |(fg, bg)| (fg.is_some(), bg.is_some()));
+                if !keep_fg {
                     cell.fg = *mapped
                         .entry(cell.fg)
                         .or_insert_with(|| recolor(palette, cell.fg));
+                }
+                if !keep_bg {
                     cell.bg = *mapped
                         .entry(cell.bg)
                         .or_insert_with(|| recolor(palette, cell.bg));
@@ -154,10 +191,14 @@ impl ThemeId {
     }
 }
 
+/// The colours of a cell a backdrop painted in their final colours: the
+/// foreground, the background, or both.
+type Kept = (Option<Color>, Option<Color>);
+
 thread_local! {
     /// Cells a backdrop has painted in their final colours for this frame,
     /// with those colours.
-    static PAINTED: RefCell<HashMap<(u16, u16), (Color, Color)>> = RefCell::new(HashMap::new());
+    static PAINTED: RefCell<HashMap<(u16, u16), Kept>> = RefCell::new(HashMap::new());
 }
 
 /// Marks the cells of `area` as painted by a backdrop in their final
@@ -168,10 +209,19 @@ pub fn keep_painted(buffer: &Buffer, area: Rect) {
         for y in area.top()..area.bottom() {
             for x in area.left()..area.right() {
                 if let Some(cell) = buffer.cell((x, y)) {
-                    painted.insert((x, y), (cell.fg, cell.bg));
+                    painted.insert((x, y), (Some(cell.fg), Some(cell.bg)));
                 }
             }
         }
+    });
+}
+
+/// Marks one cell's colours as painted in their final colours, the
+/// foreground, the background or both, as [`keep_painted`] does a whole
+/// area's: lines drawn over a page whose ground still takes the palette.
+pub fn keep_painted_colors(position: (u16, u16), fg: Option<Color>, bg: Option<Color>) {
+    PAINTED.with_borrow_mut(|painted| {
+        painted.insert(position, (fg, bg));
     });
 }
 
@@ -222,6 +272,11 @@ pub const SAND: Color = Color::Rgb(172, 158, 134);
 pub const RUST: Color = Color::Rgb(168, 98, 86);
 /// Rubric: the faded red ink scribes kept for titles.
 pub const RUBRIC: Color = Color::Rgb(192, 124, 104);
+
+/// The stone colours, in the order a palette gives what each becomes.
+pub const STONE: [Color; 13] = [
+    SHADOW, NAVE, APSE, MORTAR, GRANITE, IVORY, TAWNY, GOLD, SLATE, SEA, SAND, RUST, RUBRIC,
+];
 
 fn channels(color: Color) -> (f32, f32, f32) {
     match color {
@@ -306,9 +361,6 @@ mod tests {
 
     #[test]
     fn every_theme_declares_its_mark_palette_and_architecture() {
-        let stone = [
-            SHADOW, NAVE, APSE, MORTAR, GRANITE, IVORY, TAWNY, GOLD, SLATE, SEA, SAND, RUST, RUBRIC,
-        ];
         for id in ThemeId::ALL {
             let theme = id.theme();
             let width = theme.mark[0].len();
@@ -318,7 +370,7 @@ mod tests {
             if !theme.palette.is_empty() {
                 let mut sources: Vec<Color> = theme.palette.iter().map(|&(from, _)| from).collect();
                 sources.dedup();
-                assert_eq!(sources, stone, "{id:?}");
+                assert_eq!(sources, STONE, "{id:?}");
             }
             let japan = matches!(
                 id,

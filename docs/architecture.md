@@ -54,6 +54,8 @@ NOTRIUM_BENCH_NOTES=10000 NOTRIUM_BENCH_LINKS=none cargo test --release --offlin
 
 テーマを増やす場合は、`src/ui/` に場面を描くモジュールを置いてそこで `THEME` を宣言し、`src/theme.rs` の `ThemeId` に値を加えて `ThemeId::ALL` に並べ、`ThemeId::theme` でその `THEME` を返す。名前、ロゴ、配色、建築様式、背景はこの宣言から取るので、ほかの場所に分岐を足す必要はない。画面の配置は共通である。配置まで変わるテーマを作る際は、各所に分岐を増やすより画面描画器を分けるのがよい。現状は各描画器が石の色定数を使い、描画後に色を変換しているため、配色を完全に独立させるには描画器へ意味ごとの色を直接渡す設計に移す必要がある。
 
+利用者が自分のテーマを足す仕組みは `theme/plugin.rs` にある。起動時に設定フォルダの `themes/*.rs` を探し、ファイルごとに `~/.cache/notrium/themes/crates/<名前>` へ専用のクレート（cdylib）を書き出して、利用者の Cargo でビルドする。クレートの `src/lib.rs` は `theme/plugin/glue.rs`、`src/theme.rs` はテーマのファイルの後ろに `theme/plugin/tail.rs` を足したものである。`tail.rs` は既定値のモジュールを `*` で取り込むので、ファイルが宣言しなかった `MARK` などは既定値に、宣言したものはファイルの値に解決される。ビルドしたライブラリは、ABI の版数、glue、tail、マニフェスト、ファイルの中身から求めた FNV-1a のキーを名前に含めて `lib/` に置き、同じキーのライブラリがあればビルドせずに libloading で読み込む。ライブラリとのあいだは C の呼び出し規約で、数値、文字列、セル（文字と 0xRRGGBB の 2 色）だけをやり取りするので、notrium と異なるコンパイラや Ratatui でビルドされていても動く。ライブラリは描画中の panic を `catch_unwind` で受け止めてメッセージを返し、notrium はそのテーマに以後描かせず、実行ループがメッセージをステータス行に出す。読み込んだテーマは `Theme` に包んで `ThemeId::Plugin(n)` で指し、`ThemeId::every` が組み込みのテーマの後に並べる。Home の背景は `keep_painted` で最終色として扱い、Editor の線画は `keep_painted_colors` で前景色だけを最終色として残すので、ページの地にはパレットが掛かる。実際にビルドして読み込む確認は Cargo とネットワークが要るので、無視指定のテスト `builds_the_sample_theme` に置き、`cargo test builds_the_sample_theme -- --ignored` で走らせる。テーマを書く人向けの説明は `docs/themes.md` と `docs/themes.ja.md` にある。
+
 ## 現在の制約
 
 - 初回起動ではリンクと検索フィルタを作るため、ファイルを一度読む。短いメモ 10,000 件の起動計測は初回計測より約 6 ms 増えた。

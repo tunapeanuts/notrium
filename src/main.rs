@@ -22,7 +22,7 @@ use std::{env, io, path::PathBuf, process::ExitCode};
 use theme::ThemeId;
 use vault::Vault;
 
-const USAGE: &str = "Usage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
+const USAGE: &str = "Usage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura|YOUR_THEME]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
 
 fn main() -> ExitCode {
     match run() {
@@ -57,12 +57,12 @@ fn run() -> io::Result<()> {
     }
     let mut motion = true;
     let mut vault_path = None;
-    let mut theme_override = None;
+    let mut theme_name = None;
     let mut args = arguments.into_iter();
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             println!(
-                "notrium {}\n\n{USAGE}\n\nOpen a local folder of Markdown notes; it is created if missing. Set default_vault in config.toml to omit VAULT_DIR. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes.",
+                "notrium {}\n\n{USAGE}\n\nOpen a local folder of Markdown notes; it is created if missing. Set default_vault in config.toml to omit VAULT_DIR. A theme of your own is a .rs file in the themes folder beside config.toml. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes.",
                 env!("CARGO_PKG_VERSION")
             );
             return Ok(());
@@ -75,16 +75,10 @@ fn run() -> io::Result<()> {
             let value = args.next().ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--theme needs mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji or yozakura",
+                    "--theme needs mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji, yozakura or a theme of your own",
                 )
             })?;
-            theme_override = ThemeId::parse(&value.to_string_lossy());
-            if theme_override.is_none() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "Unknown theme; use mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji or yozakura",
-                ));
-            }
+            theme_name = Some(value.to_string_lossy().into_owned());
         } else if arg.to_string_lossy().starts_with('-') {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -100,7 +94,7 @@ fn run() -> io::Result<()> {
     let config::Preferences {
         default_vault,
         keys,
-        warnings,
+        mut warnings,
     } = config::load();
     let vault_path = vault_path.or(default_vault).ok_or_else(|| {
         let config_path = config::path()
@@ -112,6 +106,18 @@ fn run() -> io::Result<()> {
             format!("{warning}Pass the folder of your notes, e.g. notrium ~/notes, or set default_vault in {config_path}\n\n{USAGE}"),
         )
     })?;
+    // The writer's own themes are built, when they need it, before the
+    // screen opens, so that Cargo can be heard.
+    warnings.extend(theme::plugin::load());
+    let theme_override = match theme_name {
+        Some(name) => Some(ThemeId::parse(&name).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Unknown theme; use mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji, yozakura or a theme in the themes folder beside config.toml",
+            )
+        })?),
+        None => None,
+    };
     let vault = Vault::open(vault_path)?;
     let mut app = App::new(vault, motion);
     app.keys = keys;
