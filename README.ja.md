@@ -39,7 +39,7 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 - **ローカルの Git バックアップ**：書き終えて少し経つと、Vault の Markdown を Git にコミットできます。
   push はしません。
 - **Obsidian からの取り込み**：Vault を、添付ファイルと `.obsidian` の設定ごと、内容を変えずに新しいフォルダへコピーします。
-- **3 つのテーマ**：夕暮れのモン・サン＝ミシェル、夏の夕方のエディンバラ、薄雲のかかったベネチアの 3 つです。
+- **4 つのテーマ**：夕暮れのモン・サン＝ミシェル、夏の夕方のエディンバラ、薄雲のかかったベネチア、夏の午後のドゥブロヴニクの 4 つです。
   テーマごとに配色、上部のロゴ、背景の風景が変わります。
   動きはゆっくりで、`--no-motion` で止められます。
 
@@ -49,9 +49,11 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 
 ## テーマ
 
-| `mont-saint-michel` | `edinburgh` | `venice` |
-| --- | --- | --- |
-| ![湾の向こうに見える夕暮れのモン・サン＝ミシェル](docs/images/home-mont-saint-michel.png) | ![夕方の町の上、岩山に建つエディンバラ城](docs/images/home-edinburgh.png) | ![サルーテ聖堂の円屋根が見えるベネチアの大運河](docs/images/home-venice.png) |
+| `mont-saint-michel` | `edinburgh` |
+| --- | --- |
+| ![湾の向こうに見える夕暮れのモン・サン＝ミシェル](docs/images/home-mont-saint-michel.png) | ![夕方の町の上、岩山に建つエディンバラ城](docs/images/home-edinburgh.png) |
+| **`venice`** | **`dubrovnik`** |
+| ![サルーテ聖堂の円屋根が見えるベネチアの大運河](docs/images/home-venice.png) | ![丘の上から見下ろしたドゥブロヴニクの旧市街と港](docs/images/home-dubrovnik.png) |
 
 Home と Graph では `t`、どの画面でも `Ctrl+T` を押すと、次のテーマに切り替わります。
 選んだテーマは Vault に保存されます。
@@ -111,7 +113,7 @@ cargo install --locked --path .
 
 ```bash
 notrium ~/notes                   # メモのフォルダを開く。なければ作る
-notrium ~/notes --theme venice    # テーマを指定して起動する（mont-saint-michel、edinburgh、venice）
+notrium ~/notes --theme venice    # テーマを指定して起動する（mont-saint-michel、edinburgh、venice、dubrovnik）
 notrium ~/notes --no-motion       # 動きを止める
 ```
 

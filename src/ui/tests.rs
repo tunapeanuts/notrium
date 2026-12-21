@@ -21,17 +21,21 @@ fn theme_switch_changes_palette_and_backdrop() {
     }
     app.view.theme = crate::theme::ThemeId::Venice;
     terminal.draw(|frame| draw(frame, &app)).unwrap();
-    let venice = terminal.backend().buffer();
-    assert_ne!(edinburgh, *venice);
+    let venice = terminal.backend().buffer().clone();
+    assert_ne!(edinburgh, venice);
     assert_eq!(venice[(0, 0)].bg, Color::Rgb(14, 19, 22));
+    app.view.theme = crate::theme::ThemeId::Dubrovnik;
+    terminal.draw(|frame| draw(frame, &app)).unwrap();
+    let dubrovnik = terminal.backend().buffer();
+    assert_ne!(venice, *dubrovnik);
+    assert_eq!(dubrovnik[(0, 0)].bg, Color::Rgb(12, 18, 26));
 }
 
 #[test]
 fn every_theme_draws_at_every_size() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), false);
-    let mut theme = crate::theme::ThemeId::MontSaintMichel;
-    for _ in 0..3 {
+    for theme in crate::theme::ThemeId::ALL {
         app.view.theme = theme;
         for (width, height) in [(24, 8), (43, 14), (60, 20), (100, 30), (240, 70)] {
             for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
@@ -50,7 +54,6 @@ fn every_theme_draws_at_every_size() {
             app.view.files.open = false;
             app.view.preview = false;
         }
-        theme = theme.next();
     }
 }
 

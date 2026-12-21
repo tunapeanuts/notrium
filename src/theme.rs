@@ -24,14 +24,27 @@ pub enum ThemeId {
     /// Venice on a fair day under thin cloud: the green of the canal, white
     /// Istrian stone, terracotta and ochre plaster under a soft blue sky.
     Venice,
+    /// Dubrovnik seen from the hill above it on a summer afternoon: pale
+    /// limestone walls, red roofs, the deep blue Adriatic and the turquoise
+    /// of its harbour.
+    Dubrovnik,
 }
 
 impl ThemeId {
+    /// Every theme, in the order switching goes through them.
+    pub const ALL: [Self; 4] = [
+        Self::MontSaintMichel,
+        Self::Edinburgh,
+        Self::Venice,
+        Self::Dubrovnik,
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
             Self::MontSaintMichel => "mont-saint-michel",
             Self::Edinburgh => "edinburgh",
             Self::Venice => "venice",
+            Self::Dubrovnik => "dubrovnik",
         }
     }
 
@@ -41,16 +54,17 @@ impl ThemeId {
             "mont-saint-michel" | "stone" => Some(Self::MontSaintMichel),
             "edinburgh" => Some(Self::Edinburgh),
             "venice" => Some(Self::Venice),
+            "dubrovnik" => Some(Self::Dubrovnik),
             _ => None,
         }
     }
 
     pub fn next(self) -> Self {
-        match self {
-            Self::MontSaintMichel => Self::Edinburgh,
-            Self::Edinburgh => Self::Venice,
-            Self::Venice => Self::MontSaintMichel,
-        }
+        let at = Self::ALL
+            .iter()
+            .position(|&theme| theme == self)
+            .unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
     }
 
     pub fn load(root: &Path) -> Self {
@@ -75,6 +89,7 @@ impl ThemeId {
             Self::MontSaintMichel => return,
             Self::Edinburgh => &EDINBURGH,
             Self::Venice => &VENICE,
+            Self::Dubrovnik => &DUBROVNIK,
         };
         let mut mapped = HashMap::new();
         for y in area.top()..area.bottom() {
@@ -152,6 +167,25 @@ const VENICE: [(Color, Color); 13] = [
     (SAND, Color::Rgb(214, 182, 136)),
     (RUST, Color::Rgb(190, 86, 66)),
     (RUBRIC, Color::Rgb(204, 112, 90)),
+];
+
+/// The stone palette as Dubrovnik has it: a dark ground with the deep blue
+/// of the Adriatic in it, terracotta for the accents, the low sun for gold,
+/// the sea's blue, the turquoise over its rocks and the red of the roofs.
+const DUBROVNIK: [(Color, Color); 13] = [
+    (SHADOW, Color::Rgb(12, 18, 26)),
+    (NAVE, Color::Rgb(17, 25, 35)),
+    (APSE, Color::Rgb(29, 41, 55)),
+    (MORTAR, Color::Rgb(68, 82, 98)),
+    (GRANITE, Color::Rgb(160, 158, 150)),
+    (IVORY, Color::Rgb(240, 232, 216)),
+    (TAWNY, Color::Rgb(220, 150, 106)),
+    (GOLD, Color::Rgb(236, 190, 102)),
+    (SLATE, Color::Rgb(98, 148, 200)),
+    (SEA, Color::Rgb(84, 170, 172)),
+    (SAND, Color::Rgb(222, 192, 146)),
+    (RUST, Color::Rgb(198, 90, 62)),
+    (RUBRIC, Color::Rgb(214, 116, 84)),
 ];
 
 /// A colour moved from the stone palette to `palette`: by its nearest
@@ -262,13 +296,14 @@ mod tests {
     fn switching_goes_through_every_theme_and_back() {
         let mut theme = ThemeId::MontSaintMichel;
         let mut seen = Vec::new();
-        for _ in 0..3 {
-            seen.push(theme.name());
+        for _ in 0..ThemeId::ALL.len() {
+            seen.push(theme);
             assert_eq!(ThemeId::parse(theme.name()), Some(theme));
             theme = theme.next();
         }
         assert_eq!(theme, ThemeId::MontSaintMichel);
-        assert_eq!(seen, ["mont-saint-michel", "edinburgh", "venice"]);
+        assert_eq!(seen, ThemeId::ALL);
+        assert_eq!(ThemeId::parse("Dubrovnik"), Some(ThemeId::Dubrovnik));
         assert_eq!(ThemeId::parse("stone"), Some(ThemeId::MontSaintMichel));
         let mut buffer = Buffer::empty(Rect::new(0, 0, 1, 1));
         buffer[(0, 0)].set_bg(SEA);

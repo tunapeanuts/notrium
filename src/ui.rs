@@ -4,6 +4,7 @@
 mod bay;
 mod braille;
 mod cloister;
+mod dubrovnik;
 mod edinburgh;
 mod facade;
 mod files;
@@ -150,12 +151,22 @@ const DOME: [&str; 4] = [
     "############",
 ];
 
+/// Dubrovnik the same way: the round Minčeta tower with its turret, high
+/// on the town walls, which run on crenellated to the right.
+const MINCETA: [&str; 4] = [
+    "..#.#.......",
+    "..###.......",
+    ".#####.#.#..",
+    "############",
+];
+
 /// The theme's mark as one row of Braille cells.
 pub fn mark(theme: ThemeId) -> String {
     let rows = match theme {
         ThemeId::MontSaintMichel => MONT,
         ThemeId::Edinburgh => CASTLE,
         ThemeId::Venice => DOME,
+        ThemeId::Dubrovnik => MINCETA,
     };
     // Dot bits of a Braille cell, by (column, row) within the cell.
     const BITS: [[u32; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
