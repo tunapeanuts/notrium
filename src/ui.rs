@@ -15,6 +15,7 @@ mod mermaid;
 mod ornament;
 mod overlay;
 mod plan;
+mod tokyo;
 mod venice;
 pub(crate) mod write;
 
@@ -160,6 +161,15 @@ const MINCETA: [&str; 4] = [
     "############",
 ];
 
+/// Tokyo the same way: Tokyo Tower's antenna and deck on the left, above
+/// the office towers of the city around it.
+const TOKYO: [&str; 4] = [
+    "..#.........",
+    "..#......#..",
+    ".###..##.##.",
+    "############",
+];
+
 /// The theme's mark as one row of Braille cells.
 pub fn mark(theme: ThemeId) -> String {
     let rows = match theme {
@@ -167,6 +177,7 @@ pub fn mark(theme: ThemeId) -> String {
         ThemeId::Edinburgh => CASTLE,
         ThemeId::Venice => DOME,
         ThemeId::Dubrovnik => MINCETA,
+        ThemeId::MidnightTokyo => TOKYO,
     };
     // Dot bits of a Braille cell, by (column, row) within the cell.
     const BITS: [[u32; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];

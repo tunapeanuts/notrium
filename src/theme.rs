@@ -28,15 +28,19 @@ pub enum ThemeId {
     /// limestone walls, red roofs, the deep blue Adriatic and the turquoise
     /// of its harbour.
     Dubrovnik,
+    /// Tokyo at midnight from high above it: the indigo night, Tokyo
+    /// Tower's orange lights, lit windows, and the red lights on the roofs.
+    MidnightTokyo,
 }
 
 impl ThemeId {
     /// Every theme, in the order switching goes through them.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::MontSaintMichel,
         Self::Edinburgh,
         Self::Venice,
         Self::Dubrovnik,
+        Self::MidnightTokyo,
     ];
 
     pub fn name(self) -> &'static str {
@@ -45,6 +49,7 @@ impl ThemeId {
             Self::Edinburgh => "edinburgh",
             Self::Venice => "venice",
             Self::Dubrovnik => "dubrovnik",
+            Self::MidnightTokyo => "midnight-tokyo",
         }
     }
 
@@ -55,6 +60,7 @@ impl ThemeId {
             "edinburgh" => Some(Self::Edinburgh),
             "venice" => Some(Self::Venice),
             "dubrovnik" => Some(Self::Dubrovnik),
+            "midnight-tokyo" => Some(Self::MidnightTokyo),
             _ => None,
         }
     }
@@ -90,6 +96,7 @@ impl ThemeId {
             Self::Edinburgh => &EDINBURGH,
             Self::Venice => &VENICE,
             Self::Dubrovnik => &DUBROVNIK,
+            Self::MidnightTokyo => &MIDNIGHT_TOKYO,
         };
         let mut mapped = HashMap::new();
         for y in area.top()..area.bottom() {
@@ -186,6 +193,26 @@ const DUBROVNIK: [(Color, Color); 13] = [
     (SAND, Color::Rgb(222, 192, 146)),
     (RUST, Color::Rgb(198, 90, 62)),
     (RUBRIC, Color::Rgb(214, 116, 84)),
+];
+
+/// The stone palette as Tokyo has it at midnight: a dark ground with the
+/// indigo of the night sky in it, the orange of Tokyo Tower's lights for
+/// the accents, lamplight for gold, cold office light for the blues and
+/// the red of the lights on the roofs, a little toward pink.
+const MIDNIGHT_TOKYO: [(Color, Color); 13] = [
+    (SHADOW, Color::Rgb(10, 11, 20)),
+    (NAVE, Color::Rgb(14, 16, 28)),
+    (APSE, Color::Rgb(27, 29, 48)),
+    (MORTAR, Color::Rgb(64, 66, 98)),
+    (GRANITE, Color::Rgb(156, 154, 174)),
+    (IVORY, Color::Rgb(236, 232, 242)),
+    (TAWNY, Color::Rgb(240, 144, 78)),
+    (GOLD, Color::Rgb(248, 198, 112)),
+    (SLATE, Color::Rgb(122, 150, 226)),
+    (SEA, Color::Rgb(98, 192, 206)),
+    (SAND, Color::Rgb(222, 192, 162)),
+    (RUST, Color::Rgb(214, 72, 88)),
+    (RUBRIC, Color::Rgb(236, 110, 134)),
 ];
 
 /// A colour moved from the stone palette to `palette`: by its nearest
@@ -304,6 +331,10 @@ mod tests {
         assert_eq!(theme, ThemeId::MontSaintMichel);
         assert_eq!(seen, ThemeId::ALL);
         assert_eq!(ThemeId::parse("Dubrovnik"), Some(ThemeId::Dubrovnik));
+        assert_eq!(
+            ThemeId::parse("Midnight-Tokyo"),
+            Some(ThemeId::MidnightTokyo)
+        );
         assert_eq!(ThemeId::parse("stone"), Some(ThemeId::MontSaintMichel));
         let mut buffer = Buffer::empty(Rect::new(0, 0, 1, 1));
         buffer[(0, 0)].set_bg(SEA);

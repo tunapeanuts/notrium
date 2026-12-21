@@ -26,9 +26,14 @@ fn theme_switch_changes_palette_and_backdrop() {
     assert_eq!(venice[(0, 0)].bg, Color::Rgb(14, 19, 22));
     app.view.theme = crate::theme::ThemeId::Dubrovnik;
     terminal.draw(|frame| draw(frame, &app)).unwrap();
-    let dubrovnik = terminal.backend().buffer();
-    assert_ne!(venice, *dubrovnik);
+    let dubrovnik = terminal.backend().buffer().clone();
+    assert_ne!(venice, dubrovnik);
     assert_eq!(dubrovnik[(0, 0)].bg, Color::Rgb(12, 18, 26));
+    app.view.theme = crate::theme::ThemeId::MidnightTokyo;
+    terminal.draw(|frame| draw(frame, &app)).unwrap();
+    let tokyo = terminal.backend().buffer();
+    assert_ne!(dubrovnik, *tokyo);
+    assert_eq!(tokyo[(0, 0)].bg, Color::Rgb(10, 11, 20));
 }
 
 #[test]

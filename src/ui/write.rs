@@ -17,7 +17,7 @@ use ratatui::{
 
 use super::{
     bay, chips, display_width, dubrovnik, edinburgh, facade::Facade, files, live_mode_color,
-    markdown, truncate, venice,
+    markdown, tokyo, truncate, venice,
 };
 use crate::{
     App, INK_MS,
@@ -129,6 +129,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) -> (usize, usize) {
         ThemeId::Edinburgh => edinburgh::draw(frame, nave, app.view.anim.clock),
         ThemeId::Venice => venice::draw(frame, nave, app.view.anim.clock),
         ThemeId::Dubrovnik => dubrovnik::draw(frame, nave, app.view.anim.clock),
+        ThemeId::MidnightTokyo => tokyo::draw(frame, nave, app.view.anim.clock),
     }
 
     // Cornice and plinth take on the colour of the current mode over the page.

@@ -25,7 +25,7 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 - **Daily calendar.** Show any folder as a month calendar. Notes named by date (`2026-06-15.md`) are marked on it, and choosing an empty day creates that day's note.
 - **Local Git backups.** Optionally commit the vault's Markdown to Git a little while after you stop writing. Nothing is ever pushed.
 - **Obsidian import.** Copy a vault, with its attachments and `.obsidian` settings, into a new folder without changing a byte.
-- **Four themes.** Mont-Saint-Michel at dusk, Edinburgh on a summer evening, Venice under thin cloud, and Dubrovnik on a summer afternoon, each with its own colours, header mark and scenes. The motion is slow and calm, and `--no-motion` turns it off.
+- **Five themes.** Mont-Saint-Michel at dusk, Edinburgh on a summer evening, Venice under thin cloud, Dubrovnik on a summer afternoon, and Tokyo at midnight, each with its own colours, header mark and scenes. The motion is slow and calm, and `--no-motion` turns it off.
 
 ## The editor
 
@@ -38,6 +38,8 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 | ![Mont-Saint-Michel at dusk across the bay](docs/images/home-mont-saint-michel.png) | ![Edinburgh Castle on its crag above the evening town](docs/images/home-edinburgh.png) |
 | **`venice`** | **`dubrovnik`** |
 | ![The Grand Canal in Venice with the dome of the Salute](docs/images/home-venice.png) | ![The old town of Dubrovnik and its harbour seen from the hill above](docs/images/home-dubrovnik.png) |
+| **`midnight-tokyo`** | |
+| ![Tokyo Tower in its orange lights above the city at midnight, with the bay and the Skytree beyond](docs/images/home-midnight-tokyo.png) | |
 
 Press `t` on the Home and Graph screens, or `Ctrl+T` anywhere, to move to the next theme.
 The choice is saved in the vault, and `--theme` sets one for a single session.
@@ -94,7 +96,7 @@ Either way, `cargo install` builds an optimised binary into `~/.cargo/bin`, whic
 
 ```bash
 notrium ~/notes                   # open a folder of notes; it is created if missing
-notrium ~/notes --theme venice    # start in a theme: mont-saint-michel, edinburgh, venice or dubrovnik
+notrium ~/notes --theme venice    # start in a theme: mont-saint-michel, edinburgh, venice, dubrovnik or midnight-tokyo
 notrium ~/notes --no-motion       # no animation
 ```
 
