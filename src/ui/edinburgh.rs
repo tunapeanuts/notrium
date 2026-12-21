@@ -1,17 +1,26 @@
-//! Edinburgh behind the page, for the Edinburgh theme. The home screen has
-//! the whole view at the end of a summer evening: the castle on its black
-//! crag a little left of the middle, the trees of the gardens at its foot
-//! with a Gothic spire rising out of them, the clock tower of the station
-//! hotel standing in front on the right, the low sun warming every sandstone
-//! face, and the roofs of the town below in the shade, where the lists lie.
-//! The page has the castle on its rock along the foot on the left and the
-//! clock tower on the right, in faint lines.
+//! Edinburgh behind the page, for the Edinburgh theme. The home screen
+//! looks west over the roofs of the town from a hill at dusk, in the blue
+//! hour: the castle lit gold in the middle, its buildings stepping along
+//! the top of its dark crag, the floodlights catching the rock below the
+//! walls; the clock tower of the station hotel lit gold on the right, its
+//! clock face glowing and, where there is room, showing the time; a Gothic
+//! monument dark on the far right, and on the left a domed bank lit gold
+//! and a slender spire; long thin clouds dark across a sky fading from
+//! deep blue overhead to a warm glow along the hills; and the roofs of the
+//! town crowding below, the slate catching the last of the sky, the
+//! chimney stacks thick with pots, the windows lit and the streets between
+//! glowing. The page has the castle on its rock along the foot on the left
+//! and the clock tower on the right, in faint lines.
 //!
-//! The home view is laid half a cell at a time in its own colours, which the
-//! palette leaves as they are. Nothing blinks: the clouds drift too slowly
-//! to see them move, the flag stirs, and the clock keeps the time.
+//! The view is a picture laid out in units of its own height, its middle
+//! across the middle of the screen, scaled so that the roofs in front of
+//! the castle's crag meet the lists; the castle and its crag are drawn
+//! bigger than the rest, so that they hold the middle of the view. What holds still is worked out once
+//! for each size of the screen; each frame only the sky, the flag and the
+//! clock are drawn afresh. Nothing blinks: the clouds drift too slowly to
+//! see them move, the flag stirs, and the clock keeps the time.
 
-use std::f64::consts::TAU;
+use std::{cell::RefCell, f64::consts::TAU};
 
 use ratatui::{Frame, layout::Rect, style::Color};
 use time::OffsetDateTime;
@@ -23,29 +32,120 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::Rgb(r, g, b)
 }
 
-// The evening sky, from overhead down to the glow on the horizon, and its
-// clouds, blue-grey with their undersides lit.
-const ZENITH: Color = rgb(46, 74, 114);
-const HIGH: Color = rgb(88, 124, 162);
-const LOW: Color = rgb(178, 170, 160);
-const GLOW: Color = rgb(228, 190, 140);
-const CLOUD: Color = rgb(104, 116, 140);
-const CLOUD_LIT: Color = rgb(236, 202, 156);
-/// The air between here and the far side of the town.
-const HAZE: Color = rgb(190, 176, 160);
-const HILLS: Color = rgb(112, 120, 138);
-/// The ground where nothing else stands: the gardens in shade.
-const GARDEN: Color = rgb(40, 56, 44);
-const LEAF: (Color, Color) = (rgb(44, 70, 50), rgb(122, 150, 80));
+/// The sky at dusk, from overhead down to the glow along the hills, and
+/// its clouds, dark, their undersides lit low down.
+const ZENITH: Color = rgb(24, 40, 88);
+const HIGH: Color = rgb(56, 94, 158);
+const LOW: Color = rgb(150, 152, 192);
+const GLOW: Color = rgb(250, 184, 130);
+const CLOUD: Color = rgb(36, 48, 86);
+const CLOUD_LIT: Color = rgb(150, 116, 136);
+/// The hills along the horizon, and the blue air between here and them.
+const HILLS: Color = rgb(82, 92, 138);
+const HAZE: Color = rgb(100, 114, 162);
+/// Floodlight on stone, from where it falls thinnest to where it falls
+/// fullest.
+const FLOOD: (Color, Color) = (rgb(150, 88, 48), rgb(255, 216, 142));
+/// Stone in the dusk, of a few quarries; slate, dark and where the sky
+/// shows in it near a ridge; glass; a lamp lit inside; chimney pots.
+const STONES: [Color; 4] = [
+    rgb(62, 60, 78),
+    rgb(70, 66, 82),
+    rgb(56, 56, 74),
+    rgb(78, 72, 84),
+];
+const SLATES: (Color, Color) = (rgb(44, 52, 80), rgb(112, 128, 174));
+const GLASS: Color = rgb(28, 34, 58);
+const LAMP: (Color, Color) = (rgb(255, 206, 128), rgb(255, 156, 84));
+const POT: Color = rgb(88, 60, 60);
+/// The crag in the dark, and the trees on it.
+const CRAG: Color = rgb(24, 28, 42);
+const TREES: Color = rgb(22, 38, 44);
 
-/// What stands at a point of the castle, the crag, the spire or the tower,
-/// with how much of the evening light falls on it, from 0 to 1.
+/// Where the hills meet the sky, down the picture.
+const HORIZON: f64 = 0.47;
+/// The castle's crag, its top edge as `(across, down)` points, west to
+/// east: sheer on the left, highest on the right under the palace, then
+/// falling away under the battery and down behind the clock tower.
+const CRAG_TOP: [(f64, f64); 13] = [
+    (-0.23, 0.64),
+    (-0.215, 0.53),
+    (-0.2, 0.49),
+    (-0.17, 0.478),
+    (-0.08, 0.472),
+    (0.0, 0.462),
+    (0.06, 0.455),
+    (0.16, 0.452),
+    (0.2, 0.458),
+    (0.236, 0.476),
+    (0.26, 0.5),
+    (0.34, 0.53),
+    (0.47, 0.58),
+];
+/// How far down the picture the crag's top lies at its highest.
+const SUMMIT: f64 = 0.452;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// The curtain wall along the crag's edge, crenellated, following the
+    /// rock up and down.
+    Wall,
+    /// A long range with rows of windows under a low roof.
+    Range,
+    /// A hall under a pitched slate roof.
+    Hall,
+    /// A tall block, crenellated, with rows of windows.
+    Keep,
+    /// The half-moon battery: a great wall down the rock, rounded at its
+    /// east end.
+    Battery,
+    /// A slender tower with a pointed cap.
+    Turret,
+}
+
+/// The castle's buildings, west to east, as `(from, to, top, kind)` in
+/// picture units, each standing on the crag where it is; the battery, the
+/// walls along the crag's edge and the turrets last, as they stand in
+/// front of the rest.
+const BLOCKS: [(f64, f64, f64, Kind); 9] = [
+    (-0.19, -0.075, 0.42, Kind::Range),
+    (-0.08, -0.025, 0.428, Kind::Hall),
+    (-0.03, 0.03, 0.412, Kind::Range),
+    (0.025, 0.085, 0.4, Kind::Hall),
+    (0.08, 0.14, 0.396, Kind::Keep),
+    (0.135, 0.19, 0.41, Kind::Range),
+    (0.17, 0.25, 0.43, Kind::Battery),
+    (-0.205, 0.175, 0.0, Kind::Wall),
+    (0.112, 0.126, 0.372, Kind::Turret),
+];
+/// The castle's flagpole: how far across it stands, and where its foot
+/// and top are down the picture.
+const FLAGPOLE: (f64, f64, f64) = (0.119, 0.372, 0.33);
+/// How much bigger than the rest the castle and its crag stand, scaled
+/// about the crag's top, and how far across the middle of its picture
+/// stands.
+const KEEP: (f64, f64) = (1.45, -0.05);
+/// Where the hotel's clock tower stands across, and its clock's middle
+/// and radius.
+const TOWER: f64 = 0.4;
+const CLOCK: (f64, f64) = (0.413, 0.024);
+/// The Gothic monument on the right and the spire on the left: how far
+/// across each stands, and where its tip and foot are down the picture.
+const MONUMENT: (f64, f64, f64) = (0.76, 0.31, 0.73);
+const SPIRE: (f64, f64, f64) = (-0.74, 0.28, 0.52);
+/// The domed bank on the left: the middle of its front across, and where
+/// its cornice runs down the picture.
+const BANK: (f64, f64) = (-0.5, 0.497);
+
+/// What stands at a point of the castle, the crag, the spires or the
+/// tower, with how much light falls on it, from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
     Crag(f64),
-    Grass(f64),
+    Trees(f64),
+    /// Stone in the floodlights.
     Stone(f64),
-    /// Sandstone gone black with soot, as the spire's.
+    /// A spire's stone, dark against the sky.
     Soot(f64),
     Roof(f64),
     Window(bool),
@@ -57,28 +157,28 @@ enum Part {
 }
 
 impl Part {
-    /// Its colour in the evening view.
+    /// Its colour in the view at dusk.
     fn paint(self) -> Color {
         match self {
-            Part::Crag(l) => mix(rgb(54, 52, 56), rgb(124, 110, 98), l as f32),
-            Part::Grass(l) => mix(rgb(66, 94, 56), rgb(140, 158, 86), l as f32),
-            Part::Stone(l) => mix(rgb(84, 78, 76), rgb(186, 160, 126), l as f32),
-            Part::Soot(l) => mix(rgb(52, 48, 48), rgb(118, 104, 92), l as f32),
-            Part::Roof(l) => mix(rgb(64, 70, 82), rgb(124, 126, 132), l as f32),
-            Part::Window(false) => rgb(66, 62, 64),
-            Part::Window(true) => rgb(240, 200, 128),
-            Part::Pole => rgb(72, 72, 78),
-            Part::Flag(false) => rgb(54, 90, 164),
-            Part::Flag(true) => rgb(228, 230, 238),
-            Part::Face => rgb(238, 230, 206),
-            Part::Hand => rgb(44, 40, 42),
+            Part::Crag(l) => mix(CRAG, rgb(118, 88, 66), l as f32),
+            Part::Trees(l) => mix(TREES, rgb(96, 100, 74), l as f32),
+            Part::Stone(l) => mix(FLOOD.0, FLOOD.1, l as f32),
+            Part::Soot(l) => mix(rgb(20, 22, 36), rgb(120, 104, 108), l as f32),
+            Part::Roof(l) => mix(rgb(50, 44, 54), rgb(176, 124, 80), l as f32),
+            Part::Window(false) => rgb(116, 64, 36),
+            Part::Window(true) => rgb(255, 238, 184),
+            Part::Pole => rgb(70, 60, 60),
+            Part::Flag(false) => rgb(38, 82, 170),
+            Part::Flag(true) => rgb(236, 236, 246),
+            Part::Face => rgb(252, 246, 224),
+            Part::Hand => rgb(40, 34, 36),
         }
     }
 
     /// Its colour in the faint lines behind the page.
     fn faint(self) -> Color {
         match self {
-            Part::Crag(_) | Part::Grass(_) => mix(NAVE, GRANITE, 0.2),
+            Part::Crag(_) | Part::Trees(_) => mix(NAVE, GRANITE, 0.2),
             Part::Stone(_) | Part::Soot(_) | Part::Roof(_) | Part::Window(_) | Part::Pole => {
                 mix(NAVE, mix(GRANITE, SAND, 0.4), 0.3)
             }
@@ -104,661 +204,1055 @@ fn smoothstep(from: f64, to: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The height of a profile of `(across, up)` points at `x`, joined straight.
+/// A number from 0 to 1 that wanders smoothly along `x`.
+fn noise(x: f64, salt: u64) -> f64 {
+    let cell = x.floor();
+    let (a, b) = (hash(cell as i64, 0, salt), hash(cell as i64 + 1, 0, salt));
+    a + (b - a) * smoothstep(0.0, 1.0, x - cell)
+}
+
+/// The height of a profile of `(across, down)` points at `x`, joined
+/// straight.
 fn profile(points: &[(f64, f64)], x: f64) -> f64 {
     points
         .windows(2)
         .find(|pair| x >= pair[0].0 && x <= pair[1].0)
-        .map_or(0.0, |pair| {
+        .map_or(f64::INFINITY, |pair| {
             let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
             y0 + (y1 - y0) * (x - x0) / (x1 - x0)
         })
 }
 
-/// The castle's crag from its west foot to its east, in units of the
-/// castle's height: low and long on the left, sheer on the right.
-const CRAG: [(f64, f64); 12] = [
-    (0.00, 0.00),
-    (0.20, 0.09),
-    (0.45, 0.22),
-    (0.75, 0.34),
-    (1.05, 0.43),
-    (1.40, 0.48),
-    (1.80, 0.51),
-    (2.20, 0.53),
-    (2.42, 0.51),
-    (2.55, 0.37),
-    (2.66, 0.16),
-    (2.80, 0.00),
-];
-/// How many times wider than it is tall the castle on its crag stands.
-const CASTLE_WIDE: f64 = 2.8;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    /// A curtain wall, crenellated.
-    Wall,
-    /// A long range under a pitched slate roof.
-    Hall,
-    /// A tall block, crenellated, with rows of windows.
-    Keep,
-    /// The half-moon battery: a wall rounded at its east end.
-    Battery,
-    /// A slender tower with a pointed cap.
-    Turret,
-}
-
-/// The buildings on the crag, west to east, as `(from, to, top, kind)` in
-/// units of the castle's height; turrets last, as they stand in front.
-const BLOCKS: [(f64, f64, f64, Kind); 10] = [
-    (0.55, 0.95, 0.44, Kind::Wall),
-    (0.90, 1.38, 0.64, Kind::Hall),
-    (1.38, 1.60, 0.60, Kind::Wall),
-    (1.60, 1.96, 0.72, Kind::Hall),
-    (1.96, 2.34, 0.76, Kind::Keep),
-    (2.34, 2.62, 0.62, Kind::Battery),
-    (1.74, 1.80, 0.80, Kind::Turret),
-    (2.02, 2.08, 0.84, Kind::Turret),
-    (2.26, 2.32, 0.87, Kind::Turret),
-    (2.47, 2.53, 0.70, Kind::Turret),
-];
-/// Where the flagpole stands, and how high it reaches.
-const FLAGPOLE: (f64, f64) = (2.16, 0.95);
-
-/// The castle on its crag: its west foot `left` pixels across, `size`
-/// pixels high to the tip of its flagpole's lower part.
-struct Castle {
-    left: f64,
-    size: f64,
-}
-
-impl Castle {
-    fn right(&self) -> f64 {
-        self.left + CASTLE_WIDE * self.size
-    }
-
-    /// What stands `x` pixels across and `up` pixels above the crag's foot.
-    fn at(&self, x: f64, up: f64, clock: f64) -> Option<Part> {
-        let size = self.size;
-        let (lx, ly) = ((x - self.left) / size, up / size);
-        if !(0.0..=CASTLE_WIDE).contains(&lx) || up < 0.0 {
-            return None;
-        }
-        if let Some(part) = flag(
-            self.left + FLAGPOLE.0 * size,
-            0.76 * size,
-            FLAGPOLE.1 * size,
-        )
-        .at(x, up, clock)
-        {
-            return Some(part);
-        }
-        let pixel = (x.floor() as i64, up.floor() as i64);
-        let facet = hash((lx * 14.0).floor() as i64, 0, 9);
-        let rock = profile(&CRAG, lx) + 0.025 * (facet - 0.5) * smoothstep(0.6, 1.2, lx);
-        for &(from, to, top, kind) in BLOCKS.iter().rev() {
-            // At least a pixel across, however small the castle.
-            let middle = (from + to) / 2.0 * size + self.left;
-            let half = ((to - from) / 2.0 * size).max(0.6);
-            let (x0, x1) = (middle - half, middle + half);
-            if x < x0 || x >= x1 || ly < rock - 0.04 {
-                continue;
-            }
-            let along = (x - x0) / (x1 - x0);
-            let light = if along > 0.68 {
-                0.85
-            } else if along < 0.12 {
-                0.3
-            } else {
-                0.55
-            };
-            let column = (x - x0).floor() as i64;
-            match kind {
-                Kind::Hall => {
-                    let eave = top - 0.13;
-                    if ly > eave {
-                        let ridge = eave + (top - eave) * (1.0 - (2.0 * along - 1.0).abs());
-                        if ly <= ridge {
-                            return Some(Part::Roof(if along > 0.5 { 0.7 } else { 0.25 }));
-                        }
-                        continue;
-                    }
-                    let row = ((eave * size - up).floor() as i64).max(0);
-                    if column % 3 == 1 && row % 3 == 1 && ly > rock + 0.06 {
-                        return Some(Part::Window(hash(pixel.0, pixel.1, 3) < 0.18));
-                    }
-                    return Some(Part::Stone(light));
-                }
-                Kind::Turret => {
-                    let cap = top - 0.1;
-                    if ly > top {
-                        continue;
-                    }
-                    if ly > cap {
-                        let narrow = 1.0 - (ly - cap) / 0.1;
-                        if (x - middle).abs() > half * narrow + 0.2 {
-                            continue;
-                        }
-                        return Some(Part::Roof(0.4));
-                    }
-                    return Some(Part::Stone(light));
-                }
-                Kind::Wall | Kind::Keep | Kind::Battery => {
-                    let mut top = top;
-                    if kind == Kind::Battery && along > 0.75 {
-                        top -= 0.12 * ((along - 0.75) / 0.25).powi(2);
-                    }
-                    if ly > top {
-                        continue;
-                    }
-                    // Crenellations along the top pixel.
-                    if (top * size - up) < 1.0 && column % 2 == 1 {
-                        continue;
-                    }
-                    if kind == Kind::Keep {
-                        let row = ((top * size - up).floor() as i64).max(0);
-                        if column % 3 == 1 && row % 3 == 2 && ly > rock + 0.06 {
-                            return Some(Part::Window(hash(pixel.0, pixel.1, 5) < 0.22));
-                        }
-                    }
-                    return Some(Part::Stone(light));
-                }
-            }
-        }
-        if ly > rock {
-            return None;
-        }
-        // The crag: lit where it faces the evening sun in the west, darker
-        // as it goes down into shadow, streaked; grass where it lies gentle.
-        let slope = (profile(&CRAG, lx + 0.03) - profile(&CRAG, lx - 0.03)) / 0.06;
-        let depth = (rock - ly) * size;
-        let streak = hash(pixel.0, pixel.1 / 3, 7) - 0.5;
-        if lx < 1.3 && (depth < 1.3 && slope.abs() < 0.9 || depth < 0.12 * size) {
-            return Some(Part::Grass(0.45 + 0.4 * streak));
-        }
-        let facing = if slope < -0.4 {
-            0.6
-        } else {
-            0.22 + 0.28 * facet
-        };
-        let ledge = if depth < 1.0 { 0.25 } else { 0.0 };
-        let light = facing * (1.0 - 0.6 * (depth / (rock * size).max(1.0))) + 0.14 * streak + ledge;
-        Some(Part::Crag(light.clamp(0.0, 1.0)))
-    }
-}
-
-/// A flagpole `x` pixels across, from `from` to `to` pixels up, flying a
-/// saltire that stirs in the wind.
-struct Flagpole {
-    x: f64,
-    from: f64,
-    to: f64,
-}
-
-fn flag(x: f64, from: f64, to: f64) -> Flagpole {
-    Flagpole { x, from, to }
-}
-
-impl Flagpole {
-    fn at(&self, x: f64, up: f64, clock: f64) -> Option<Part> {
-        let reach = (self.to - self.from).max(2.0);
-        let (wide, high) = ((reach * 0.75).max(2.0), (reach * 0.45).max(1.5));
-        let across = x - self.x - 0.5;
-        if across.abs() < 0.5 && up >= self.from && up <= self.to {
-            return Some(Part::Pole);
-        }
-        if across < 0.5 || across > 0.5 + wide {
-            return None;
-        }
-        let fx = (across - 0.5) / wide;
-        let wave = 0.45 * (clock * 0.9 - fx * 4.0).sin() * fx;
-        let fy = (self.to - up - wave) / high;
-        if !(0.0..1.0).contains(&fy) {
-            return None;
-        }
-        let cross = (fx - fy).abs() < 0.22 || (fx + fy - 1.0).abs() < 0.22;
-        // Too small a flag to show its cross flies plain blue.
-        Some(Part::Flag(cross && wide >= 4.0))
-    }
-}
-
-/// The hotel's clock tower, `middle` pixels across and `size` pixels high
-/// from the street to the top of its cupola; its foot runs on down out of
-/// sight behind the roofs.
-struct Tower {
+/// Where the picture lies on the screen: the screen column of its middle,
+/// how many pixels make one of its units, and the pixel row of its top.
+struct Place {
     middle: f64,
-    size: f64,
-    /// The hour and minute its clock shows.
-    time: (u8, u8),
+    unit: f64,
+    top: f64,
 }
 
-impl Tower {
-    fn at(&self, x: f64, up: f64) -> Option<Part> {
-        let size = self.size;
-        let (dx, ly) = (x - self.middle, up / size);
-        let half = (0.12 * size).max(2.5);
-        if ly > 1.0 {
-            // A finial on the dome.
-            return (dx.abs() < 0.5 && ly < 1.05).then_some(Part::Pole);
+impl Place {
+    /// The point of the picture at the pixel `x` across and `row` down.
+    fn picture(&self, x: f64, row: f64) -> (f64, f64) {
+        ((x - self.middle) / self.unit, (row - self.top) / self.unit)
+    }
+
+    /// The screen column, on a pixel's middle so that what stands there
+    /// stands even, of the point `across` the picture.
+    fn column(&self, across: f64) -> f64 {
+        (self.middle + across * self.unit).floor() + 0.5
+    }
+
+    /// The pixel row of the point `down` the picture.
+    fn row(&self, down: f64) -> f64 {
+        self.top + down * self.unit
+    }
+}
+
+/// What of the castle or its crag stands at the pixel `x` across and `row`
+/// down, the flag stirring with the `clock`.
+fn castle(place: &Place, x: f64, row: f64, clock: f64) -> Option<Part> {
+    let (px, py) = place.picture(x, row);
+    if !(-0.24..0.48).contains(&px) || !(0.3..0.65).contains(&py) {
+        return None;
+    }
+    if let Some(part) = flag(place, x, row, clock) {
+        return Some(part);
+    }
+    let dot = 1.0 / place.unit;
+    let (column, line) = (x.floor() as i64, row.floor() as i64);
+    let ground = profile(&CRAG_TOP, px);
+    for (index, &(from, to, top, kind)) in BLOCKS.iter().enumerate().rev() {
+        // At least a pixel across, however small the castle.
+        let middle = (from + to) / 2.0;
+        let half = ((to - from) / 2.0).max(0.6 * dot);
+        if (px - middle).abs() > half {
+            continue;
         }
-        let light = if dx > half * 0.35 {
-            0.66
-        } else if dx < -half * 0.6 {
-            0.2
-        } else {
-            0.42
+        let along = (px - middle + half) / (2.0 * half);
+        // The walls run down the rock, the battery furthest; the rest
+        // stand on it.
+        let (top, foot) = match kind {
+            Kind::Wall => (ground - 0.009, ground + 0.014),
+            Kind::Battery => (
+                top + 0.03 * ((along - 0.5) / 0.5).max(0.0).powi(2),
+                ground + 0.04,
+            ),
+            _ => (top, ground + 1.5 * dot),
         };
-        if ly > 0.9 {
-            // The cupola, a dome of slate.
-            let t = (ly - 0.9) / 0.1;
-            let reach = half * 0.7 * (1.0 - t * t).max(0.0).sqrt();
-            let lit = if dx > 0.0 { 0.7 } else { 0.3 };
-            return (dx.abs() <= reach.max(0.5)).then_some(Part::Roof(lit));
+        if py > foot {
+            continue;
         }
-        if ly > 0.84 {
-            // The stage below it, narrower, with a pinnacle at each corner.
-            if dx.abs() <= half * 0.78 {
+        // The floodlights stand below, so the stone is brightest low
+        // down; the buildings behind stand a little dimmer, and the west
+        // corner of each in shade.
+        let low = smoothstep(top, foot, py);
+        let back = if index % 2 == 0 { 0.0 } else { 0.08 };
+        let corner = if (px - (middle - half)) < dot {
+            0.14
+        } else {
+            0.0
+        };
+        let grain = 0.08 * (hash(column, line, 31) - 0.5);
+        let light = (0.5 + 0.42 * low - back - corner + grain).clamp(0.0, 1.0);
+        // Windows few and far between, in rows below the top.
+        let window = |from: f64| {
+            let down = ((py - from) / dot).floor() as i64;
+            column.rem_euclid(3) == 1
+                && down >= 2
+                && down.rem_euclid(3) == 2
+                && py < ground - 2.0 * dot
+        };
+        match kind {
+            Kind::Turret => {
+                let cap = top - 0.013;
+                if py < cap {
+                    continue;
+                }
+                if py < top {
+                    let narrow = (py - cap) / (top - cap);
+                    if (px - middle).abs() > half * narrow + 0.3 * dot {
+                        continue;
+                    }
+                    return Some(Part::Roof(0.35));
+                }
                 return Some(Part::Stone(light));
             }
-            let pinnacle = (dx.abs() - half + 0.3).abs() < 0.55 && ly < 0.94;
-            return pinnacle.then_some(Part::Stone(light));
-        }
-        if dx.abs() > half * if ly > 0.7 { 1.1 } else { 1.0 } {
-            return None;
-        }
-        // Cornices between the stages.
-        let band = |at: f64| (up - at * size).abs() < 0.5;
-        if band(0.7) || band(0.84) || band(0.36) {
-            return Some(Part::Stone(light * 0.5));
-        }
-        if ly > 0.7 {
-            // The clock, keeping the time.
-            let radius = (0.065 * size).max(2.2);
-            let (cx, cy) = (dx, up - 0.77 * size);
-            let distance = cx.hypot(cy);
-            if distance <= radius {
-                let (hour, minute) = self.time;
-                let minutes = f64::from(minute) / 60.0;
-                let hours = (f64::from(hour % 12) + minutes) / 12.0;
-                let near = |turn: f64, reach: f64| {
-                    let (sin, cos) = (turn * TAU).sin_cos();
-                    let along = cx * sin + cy * cos;
-                    (0.0..=reach * radius).contains(&along) && (cx * cos - cy * sin).abs() < 0.55
-                };
-                let hand = near(minutes, 0.9) || near(hours, 0.6);
-                let rim = distance > radius - 0.7;
-                return Some(match (hand, rim) {
-                    (true, _) => Part::Hand,
-                    (false, true) => Part::Stone(0.2),
-                    _ => Part::Face,
-                });
+            Kind::Hall => {
+                let eave = top + 0.014;
+                if py < eave {
+                    let ridge = top + (eave - top) * (2.0 * along - 1.0).abs();
+                    if py < ridge {
+                        continue;
+                    }
+                    return Some(Part::Roof(0.2 + 0.25 * (1.0 - along)));
+                }
+                if window(eave) {
+                    return Some(Part::Window(hash(column, line, 3) < 0.45));
+                }
+                return Some(Part::Stone(light));
             }
-            return Some(Part::Stone(light));
+            Kind::Range | Kind::Keep => {
+                if py < top {
+                    continue;
+                }
+                let crest = (py - top) < dot;
+                if kind == Kind::Keep && crest && column.rem_euclid(2) == 1 {
+                    continue;
+                }
+                if kind == Kind::Range && crest {
+                    return Some(Part::Roof(0.3));
+                }
+                if window(top) {
+                    return Some(Part::Window(hash(column, line, 5) < 0.45));
+                }
+                return Some(Part::Stone(light));
+            }
+            Kind::Wall | Kind::Battery => {
+                if py < top || ((py - top) < dot && column.rem_euclid(2) == 1) {
+                    continue;
+                }
+                let course = if line.rem_euclid(2) == 0 { 0.0 } else { 0.06 };
+                return Some(Part::Stone(
+                    (0.5 + 0.36 * low - course + grain).clamp(0.0, 1.0),
+                ));
+            }
         }
-        // Narrow windows in two columns, a storey apart.
-        let storey = ((0.68 * size - up).floor() as i64).rem_euclid(4);
-        if ly < 0.66 && (dx.abs() - half * 0.45).abs() < 0.5 && storey == 1 {
-            let lit = hash(x.floor() as i64, up.floor() as i64, 11) < 0.12;
-            return Some(Part::Window(lit));
-        }
-        Some(Part::Stone(light))
     }
+    let edge = ground;
+    if py < edge {
+        return None;
+    }
+    // The crag: black rock in columns, trees clinging to it, the
+    // floodlights catching it under the walls and up the columns that
+    // stand out from the rest.
+    let depth = (py - edge) / dot;
+    let near = smoothstep(4.0, 0.0, depth) * smoothstep(0.26, 0.2, px);
+    let clump = noise(px / 0.018 + (py / 0.014).floor() * 7.3, 13)
+        > 0.72 - 1.5 * (py - edge - 0.04).max(0.0);
+    let column = hash((px / 0.008).floor() as i64, 0, 9);
+    let lit = smoothstep(0.55, 0.85, column)
+        * smoothstep(0.12, 0.0, py - edge)
+        * smoothstep(0.3, 0.18, px);
+    if clump && depth > 1.0 {
+        return Some(Part::Trees(0.06 + 0.08 * column + 0.2 * near));
+    }
+    Some(Part::Crag(
+        (0.04 + 0.08 * column + 0.4 * near + 0.5 * lit).clamp(0.0, 1.0),
+    ))
 }
 
-/// The Gothic spire among the trees of the gardens, black with soot,
-/// `middle` pixels across and `size` pixels high.
-struct Spire {
-    middle: f64,
-    size: f64,
+/// The flag on the castle's flagpole, a saltire stirring in the wind, or
+/// the pole itself, at the pixel `x` across and `row` down.
+fn flag(place: &Place, x: f64, row: f64, clock: f64) -> Option<Part> {
+    let (at, foot, top) = FLAGPOLE;
+    let pole = place.column(at);
+    let (foot, top) = (place.row(foot), place.row(top));
+    let across = x - pole;
+    if across.abs() < 0.5 && row >= top && row <= foot {
+        return Some(Part::Pole);
+    }
+    let (wide, high) = flag_size(place);
+    if across < 0.5 || across > 0.5 + wide {
+        return None;
+    }
+    let fx = (across - 0.5) / wide;
+    let wave = 0.45 * (clock * 0.9 - fx * 4.0).sin() * fx;
+    let fy = (row - top - wave) / high;
+    if !(0.0..1.0).contains(&fy) {
+        return None;
+    }
+    let cross = (fx - fy).abs() < 0.22 || (fx + fy - 1.0).abs() < 0.22;
+    // Too small a flag to show its cross flies plain blue.
+    Some(Part::Flag(cross && wide >= 4.0))
 }
 
-impl Spire {
-    fn at(&self, x: f64, up: f64) -> Option<Part> {
-        let (dx, ly) = (x - self.middle, up / self.size);
-        if !(0.0..=1.0).contains(&ly) {
+/// How many pixels wide and high the flag flies.
+fn flag_size(place: &Place) -> (f64, f64) {
+    ((0.03 * place.unit).max(2.0), (0.017 * place.unit).max(1.5))
+}
+
+/// What of the hotel's clock tower stands at the pixel `x` across and
+/// `row` down, its clock showing `time`: lit gold from below, a clock
+/// stage with turrets at its corners, a lantern stage and a dome with a
+/// spike on top. Its foot runs on down out of sight behind the roofs.
+fn tower(place: &Place, x: f64, row: f64, time: (u8, u8)) -> Option<Part> {
+    let dot = 1.0 / place.unit;
+    let dx = (x - place.column(TOWER)) / place.unit;
+    let (_, py) = place.picture(x, row);
+    let side = |half: f64| dx.abs() <= half.max(0.6 * dot);
+    // The faces toward the lights are brighter, the edges darker.
+    let edge = smoothstep(0.6, 1.0, dx.abs() / 0.038);
+    if py < 0.28 {
+        return None;
+    }
+    if py < 0.31 {
+        return (dx.abs() < 0.6 * dot).then_some(Part::Stone(0.7));
+    }
+    if py < 0.345 {
+        // The dome, narrow at the top and swelling to its foot.
+        let t = (py - 0.31) / 0.035;
+        let reach = 0.022 * t.powf(0.7);
+        let rib = (dx.abs() / 0.009).fract() < 0.25 && reach > 3.0 * dot;
+        return side(reach).then_some(Part::Roof(if rib { 0.75 } else { 0.5 - 0.2 * edge }));
+    }
+    if py < 0.378 {
+        // The lantern stage, open in arches, with a turret at each corner.
+        let turret = (dx.abs() - 0.03).abs() < 0.005_f64.max(0.6 * dot);
+        if turret && py > 0.35 {
+            let cap = py < 0.362;
+            return Some(if cap {
+                Part::Roof(0.4)
+            } else {
+                Part::Stone(0.6)
+            });
+        }
+        if side(0.025) {
+            let arch = dx.abs() < 0.01 && (0.353..0.372).contains(&py) && place.unit > 60.0;
+            return Some(if arch {
+                Part::Window(false)
+            } else {
+                Part::Stone(0.62 - 0.2 * edge)
+            });
+        }
+        return None;
+    }
+    if py < 0.455 {
+        // The clock stage, with a cornice above and below.
+        if !side(0.038) {
             return None;
         }
-        let size = self.size;
-        // Stages narrowing upward, the last drawn out into the needle, with
-        // a pinnacle at the corners of each and crockets up its edges.
-        const STAGES: [(f64, f64); 4] = [(0.0, 0.11), (0.3, 0.08), (0.5, 0.06), (0.66, 0.045)];
-        let (index, &(from, wide)) = STAGES
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(_, stage)| ly >= stage.0)
-            .unwrap_or((0, &STAGES[0]));
-        let width = if index + 1 == STAGES.len() {
-            wide * (1.0 - (ly - from) / (1.0 - from))
+        if py < 0.383 || py > 0.449 {
+            return Some(Part::Stone(0.92));
+        }
+        let radius = clock_radius(place);
+        let (cx, cy) = (x - place.column(TOWER), row - place.row(CLOCK.0));
+        let distance = cx.hypot(cy);
+        if distance <= radius {
+            let (hour, minute) = time;
+            let minutes = f64::from(minute) / 60.0;
+            let hours = (f64::from(hour % 12) + minutes) / 12.0;
+            let near = |turn: f64, reach: f64| {
+                let (sin, cos) = (turn * TAU).sin_cos();
+                let along = cx * sin - cy * cos;
+                (0.0..=reach * radius).contains(&along) && (cx * cos + cy * sin).abs() < 0.55
+            };
+            // Too small a clock to show its hands is a plain face.
+            let hand = radius >= 3.0 && (near(minutes, 0.9) || near(hours, 0.6));
+            let rim = radius >= 4.0 && distance > radius - 0.7;
+            return Some(match (hand, rim) {
+                (true, _) => Part::Hand,
+                (false, true) => Part::Stone(0.4),
+                _ => Part::Face,
+            });
+        }
+        return Some(Part::Stone(
+            0.6 + 0.3 * smoothstep(0.383, 0.449, py) - 0.2 * edge,
+        ));
+    }
+    // The shaft, with stones at its corners and pairs of windows.
+    if !side(0.034) {
+        return None;
+    }
+    let corner = dx.abs() > 0.034 - (0.005_f64).max(0.8 * dot);
+    let course = (row.floor() as i64).rem_euclid(2) == 0;
+    if corner {
+        return Some(Part::Stone(if course { 0.95 } else { 0.7 }));
+    }
+    let pair = (dx.abs() - 0.014).abs() < 0.004_f64.max(0.5 * dot);
+    let storey = ((py - 0.455) / 0.022).fract();
+    if pair && (0.25..0.7).contains(&storey) {
+        let lit = hash(x.floor() as i64, ((py - 0.455) / 0.022) as i64, 17) < 0.5;
+        return Some(Part::Window(lit));
+    }
+    Some(Part::Stone(0.72 + 0.2 * smoothstep(0.455, 0.6, py)))
+}
+
+/// How many pixels the clock's radius is.
+fn clock_radius(place: &Place) -> f64 {
+    (CLOCK.1 * place.unit).max(1.3)
+}
+
+/// The hotel below the clock tower, lit gold, at the pixel `x` across and
+/// `row` down: a long front in rows of arched windows under turreted roofs.
+fn hotel(place: &Place, x: f64, row: f64) -> Option<Color> {
+    let (px, py) = place.picture(x, row);
+    let px = px - TOWER;
+    let dot = 1.0 / place.unit;
+    if !(-0.088..0.112).contains(&px) {
+        return None;
+    }
+    // The roofline: higher pavilions at the ends and beside the tower.
+    let pavilion = (px + 0.078).abs() < 0.012 || (px - 0.102).abs() < 0.012;
+    let top = if pavilion { 0.536 } else { 0.548 };
+    if py < top {
+        return None;
+    }
+    let (column, line) = (x.floor() as i64, row.floor() as i64);
+    if py < top + 1.5 * dot {
+        return Some(Part::Roof(0.3).paint());
+    }
+    let low = smoothstep(top, 0.62, py);
+    let window = column.rem_euclid(2) == 1 && (line - place.row(top) as i64).rem_euclid(3) != 0;
+    if window && py > top + 2.0 * dot {
+        let lit = hash(column, line, 19) < 0.45;
+        return Some(Part::Window(lit).paint());
+    }
+    Some(Part::Stone(0.6 + 0.35 * low).paint())
+}
+
+/// What of the Gothic monument stands `dx` picture units across from its
+/// middle and `py` down: dark against the sky, a needle on stage on stage
+/// of arches, each wider than the one above, with pinnacles at their
+/// corners rising free of them, the lights below catching its foot a
+/// little. Through its arches what lies behind shows.
+fn monument(dx: f64, py: f64, dot: f64) -> Option<Part> {
+    let (_, tip, foot) = MONUMENT;
+    let h = (py - tip) / (foot - tip);
+    if !(0.0..=1.0).contains(&h) {
+        return None;
+    }
+    // Stages as `(from, half width)`, the first the needle, the last open
+    // in a great arch.
+    const STAGES: [(f64, f64); 5] = [
+        (0.0, 0.005),
+        (0.14, 0.015),
+        (0.34, 0.029),
+        (0.54, 0.044),
+        (0.74, 0.064),
+    ];
+    let x = dx.abs();
+    let light = 0.12 + 0.3 * smoothstep(0.7, 1.0, h);
+    let index = STAGES.iter().rposition(|stage| h >= stage.0).unwrap_or(0);
+    let (from, wide) = STAGES[index];
+    let next = STAGES.get(index + 1).map_or(1.0, |stage| stage.0);
+    let half = if index == 0 { wide * h / next } else { wide };
+    if x <= half.max(0.5 * dot) {
+        // An arch through each stage, pointed, wide enough to show; the
+        // great arch at the foot widest.
+        let t = (h - from) / (next - from);
+        let (open, start) = if index == 4 { (0.55, 0.35) } else { (0.3, 0.3) };
+        let point = smoothstep(start, start + 0.25, t);
+        let arch = index > 1 && half > 2.5 * dot && t > start && t < 0.9 && x < half * open * point;
+        return (!arch).then_some(Part::Soot(light));
+    }
+    // A pinnacle at each corner of each stage, rising past its top
+    // beside the narrower stage above, pointed.
+    STAGES[2..].iter().find_map(|&(from, wide)| {
+        let rise = 0.07;
+        let narrow = ((h - (from - rise)) / rise).clamp(0.0, 1.0);
+        let near = (x - wide + 0.5 * dot).abs() <= (0.004 * narrow).max(0.5 * dot);
+        (near && h > from - rise && h < from).then_some(Part::Soot(light))
+    })
+}
+
+/// What of the slender spire on the left stands `dx` picture units across
+/// from its middle and `py` down: a square tower with louvred openings and
+/// a pinnacle at each corner, and a needle above, dark against the glow.
+fn spire(dx: f64, py: f64, dot: f64) -> Option<Part> {
+    let (_, tip, foot) = SPIRE;
+    if !(tip..foot).contains(&py) {
+        return None;
+    }
+    let x = dx.abs();
+    let soot = Some(Part::Soot(0.1));
+    let base = 0.42;
+    if py < base {
+        let half = 0.013 * (py - tip) / (base - tip);
+        if x <= half.max(0.5 * dot) {
+            return soot;
+        }
+        // The pinnacles, pointed, rising from the tower's corners.
+        let pinnacle = 0.4;
+        let narrow = ((py - pinnacle) / (base - pinnacle)).clamp(0.0, 1.0);
+        return ((x - 0.017).abs() <= (0.003 * narrow).max(0.5 * dot) && py >= pinnacle)
+            .then_some(Part::Soot(0.1));
+    }
+    if x > 0.02_f64.max(dot) {
+        return None;
+    }
+    // A louvred opening near the top of each face, darker still.
+    let louvre = x < 0.007 && (0.432..0.458).contains(&py) && dot < 0.008;
+    Some(Part::Soot(if louvre { 0.0 } else { 0.1 }))
+}
+
+/// What of the domed bank on the left stands at the pixel `x` across and
+/// `row` down: a long front lit gold, a pavilion with a pediment in its
+/// middle under a dome on a drum of columns, and small domes at its
+/// corners.
+fn bank(place: &Place, x: f64, row: f64) -> Option<Color> {
+    let dot = 1.0 / place.unit;
+    let (middle, cornice) = BANK;
+    let dx = (x - place.column(middle)) / place.unit;
+    let (_, py) = place.picture(x, row);
+    let column = x.floor() as i64;
+    let lit = |light: f64| Part::Stone(light).paint();
+    if dx.abs() > 0.095 || !(0.42..0.64).contains(&py) {
+        return None;
+    }
+    // The lantern on the dome, and the dome.
+    if dx.abs() < 0.005_f64.max(0.6 * dot) && (0.428..0.442).contains(&py) {
+        return Some(lit(0.8));
+    }
+    if (0.442..0.463).contains(&py) {
+        let t = (0.463 - py) / 0.021;
+        let reach = 0.028 * (1.0 - t * t).max(0.0).sqrt();
+        return (dx.abs() <= reach.max(0.5 * dot)).then(|| lit(0.55 + 0.25 * (1.0 - t)));
+    }
+    // The drum, its columns light and the spaces between them dark.
+    if (0.463..0.476).contains(&py) && dx.abs() <= 0.028 {
+        return Some(if column.rem_euclid(2) == 0 {
+            lit(0.85)
         } else {
-            wide
-        } * size;
-        let crocket = (up.floor() as i64).rem_euclid(3) == 0 && ly > 0.3 && width >= 2.5;
-        let light = if dx > 0.0 { 0.62 } else { 0.3 };
-        if dx.abs() <= width.max(0.5) + if crocket { 0.6 } else { 0.0 } {
-            // The open arch of the canopy at its foot, in shadow.
-            if ly > 0.04 && ly < 0.2 && dx.abs() < width * 0.45 {
-                return Some(Part::Soot(0.05));
-            }
-            return Some(Part::Soot(light));
-        }
-        let pinnacle = index > 0
-            && index + 1 < STAGES.len()
-            && ly < from + 0.07
-            && (dx.abs() - STAGES[index - 1].1 * size).abs() < 0.6;
-        pinnacle.then_some(Part::Soot(light))
+            Part::Window(false).paint()
+        });
     }
+    // The corner pavilions' small domes.
+    let corner = (dx.abs() - 0.08).abs() < 0.015;
+    if (0.468..0.482).contains(&py) {
+        let t = (0.482 - py) / 0.014;
+        let reach = 0.013 * (1.0 - t * t).max(0.0).sqrt();
+        return ((dx.abs() - 0.08).abs() <= reach.max(0.5 * dot)).then(|| lit(0.55));
+    }
+    // The pediment over the middle pavilion.
+    let pavilion = dx.abs() < 0.03;
+    let top = if pavilion {
+        0.476 + 0.012 * (dx.abs() / 0.03)
+    } else if corner {
+        0.482
+    } else {
+        cornice
+    };
+    if py < top {
+        return None;
+    }
+    if py < top + 1.2 * dot {
+        return Some(lit(0.95));
+    }
+    let low = smoothstep(top, 0.6, py);
+    let line = row.floor() as i64;
+    let window = column.rem_euclid(2) == 1 && line.rem_euclid(3) != 0 && py > cornice + 2.0 * dot;
+    if window {
+        return Some(Part::Window(hash(column, line, 23) < 0.35).paint());
+    }
+    Some(lit(0.62 + 0.3 * low))
 }
 
-/// A row of town houses, `base` pixel rows down, as `(from, to, eave,
-/// ridge, pitched, tone, chimney, salt)`.
-struct House {
+/// A building seen from the hill as the town is: a face of stone in storeys
+/// of tall windows, the street below lighting its foot, under a slate roof
+/// with dormers, hipped at its ends or running on to the next, or a gable
+/// stepped like stairs, with chimney stacks crowded with pots; a few of
+/// them lit gold by floodlights. Its measures are in pixels.
+struct Building {
     from: f64,
     to: f64,
+    /// The pixel row of the top of its face, and how many rows its roof
+    /// or gable rises above that.
     eave: f64,
-    ridge: f64,
-    pitched: bool,
-    tone: Color,
-    chimney: f64,
+    roof: f64,
+    gable: bool,
+    hip: bool,
+    /// How dark its slates are, from 0 to 1.
+    tone: f32,
+    /// The pixel row of the street below it.
+    street: f64,
+    /// Pixels to a storey and to a bay of windows.
+    storey: f64,
+    bay: f64,
+    stone: Color,
+    flood: bool,
+    /// How many of its windows are lit, from 0 to 1.
+    lamps: f64,
+    /// How tall its chimney stacks stand above the roof, in pixels.
+    stack: f64,
     salt: u64,
 }
 
-impl House {
-    /// The row where its roof starts at `x`.
+impl Building {
+    fn ridge(&self) -> f64 {
+        self.eave - self.roof
+    }
+
+    /// The pixel row where its roof or gable begins at `x`, a gable's
+    /// edges in steps.
     fn top(&self, x: f64) -> f64 {
-        if self.pitched {
-            let along = (x - self.from) / (self.to - self.from);
-            self.ridge + (self.eave - self.ridge) * (2.0 * along - 1.0).abs()
+        if self.hip {
+            let end = (x - self.from).min(self.to - 1.0 - x).floor();
+            return self.ridge() + (self.roof - end).max(0.0);
+        }
+        if !self.gable {
+            return self.ridge();
+        }
+        let along = (x - self.from) / (self.to - self.from);
+        let rise = self.roof * (1.0 - (2.0 * along - 1.0).abs());
+        let step = (self.storey * 0.4).max(1.0);
+        self.eave - (rise / step).floor() * step
+    }
+
+    /// Its chimney stacks, as their middles and half widths: on the peak
+    /// of a gable, along the ridge of a hipped roof, or on the party walls
+    /// at either end of a roof.
+    fn stacks(&self) -> [(f64, f64); 2] {
+        let half = (self.storey * 0.6).max(1.0).round();
+        if self.gable {
+            let middle = ((self.from + self.to) / 2.0).floor();
+            [(middle, half), (middle, half)]
+        } else if self.hip {
+            let inset = self.roof + half + 1.0;
+            [(self.from + inset, half), (self.to - inset, half)]
         } else {
-            self.ridge
+            [(self.from + half, half), (self.to - half, half)]
         }
     }
 
-    /// Its colour at `x` across and `row` down, and whether that is a
-    /// lit window, which keeps its glow in the shade of the street.
-    fn at(&self, x: f64, row: f64, scale: f64) -> Option<(Color, bool)> {
-        let top = self.top(x);
-        let stack = (x - self.chimney).abs() < 0.5 * scale.max(1.0);
-        if stack && row >= top - 2.0 * scale && row < top {
-            let pot = row < top - 1.6 * scale;
-            return Some((
-                if pot {
-                    rgb(156, 96, 76)
-                } else {
-                    rgb(120, 104, 92)
-                },
-                false,
-            ));
+    /// The bay of windows `x` falls in, if it falls on one.
+    fn bay_of(&self, x: f64) -> Option<i64> {
+        let wide = (self.to - self.from).floor() as i64;
+        let bay = (self.bay.round() as i64).max(2);
+        let bays = ((wide - 2) / bay).max(1);
+        let margin = (wide - bays * bay) / 2;
+        let glass = ((self.bay * 0.45).round() as i64).clamp(1, bay - 1);
+        let column = (x - self.from).floor() as i64 - margin;
+        if column < 0 || column >= bays * bay {
+            return None;
         }
+        let within = column.rem_euclid(bay) - (bay - glass) / 2;
+        (0..glass).contains(&within).then_some(column / bay)
+    }
+
+    /// The storey of windows `row` falls in, if it falls on one.
+    fn storey_of(&self, row: f64) -> Option<i64> {
+        let storey = (self.storey.round() as i64).max(2);
+        let glass = (((self.storey - 1.0) * 0.6).round() as i64).clamp(1, storey - 1);
+        let down = (row - self.eave).floor() as i64 - 1;
+        if down < 0 {
+            return None;
+        }
+        (1..=glass)
+            .contains(&down.rem_euclid(storey))
+            .then_some(down / storey)
+    }
+
+    /// A window in the dusk in a `wall`: lit inside, warm, or dark glass.
+    fn window(&self, bay: i64, storey: i64, wall: Color) -> Color {
+        let roll = hash(bay, storey, self.salt);
+        if self.flood {
+            return if roll < 0.3 {
+                Part::Window(true).paint()
+            } else {
+                Part::Window(false).paint()
+            };
+        }
+        if roll < self.lamps {
+            return mix(
+                LAMP.0,
+                LAMP.1,
+                (0.5 * hash(bay, storey, self.salt + 1)) as f32,
+            );
+        }
+        mix(wall, GLASS, 0.6)
+    }
+
+    /// Its colour at `x` across and `row` down, if it stands there.
+    fn at(&self, x: f64, row: f64) -> Option<Color> {
+        if x < self.from || x >= self.to {
+            return None;
+        }
+        for (middle, half) in self.stacks() {
+            if (x - middle).abs() >= half {
+                continue;
+            }
+            let base = self.top(middle);
+            let top = base - self.stack;
+            let pots = (self.storey * 0.3).max(1.0);
+            let column = (x - (middle - half)).floor() as i64;
+            if row >= top - pots && row < top && column.rem_euclid(2) == 0 {
+                return Some(POT);
+            }
+            if row >= top && row < base + 0.5 {
+                let cope = row < top + 1.0;
+                return Some(mix(self.stone, LOW, if cope { 0.35 } else { 0.1 }));
+            }
+        }
+        let top = self.top(x);
         if row < top {
             return None;
         }
-        let along = (x - self.from) / (self.to - self.from);
-        // The last of the sun along the ridges.
-        let rim = row < top + 1.0;
+        if !self.gable && row < self.eave {
+            return Some(self.slates(x, row));
+        }
+        Some(self.face(x, row))
+    }
+
+    /// The slates of its roof, the sky showing in them near the ridge,
+    /// with a dormer over every other bay.
+    fn slates(&self, x: f64, row: f64) -> Color {
+        let down = row - self.ridge();
+        if self.roof >= 3.0
+            && down > self.roof * 0.4
+            && let Some(bay) = self.bay_of(x)
+            && hash(bay, 0, self.salt + 7) < 0.5
+        {
+            return if down < self.roof * 0.4 + 1.0 {
+                SLATES.0
+            } else {
+                self.window(bay, -1, SLATES.0)
+            };
+        }
+        let t = (down / self.roof).clamp(0.0, 1.0);
+        let light = mix(SLATES.1, SLATES.0, self.tone);
+        let slate = mix(light, SLATES.0, t.powf(0.6) as f32);
+        let course = (down.floor() as i64).rem_euclid(2) == 1 && self.roof >= 4.0;
+        if course {
+            mix(slate, SLATES.0, 0.2)
+        } else {
+            slate
+        }
+    }
+
+    /// Its face of stone, a cornice along the eaves and rows of windows.
+    fn face(&self, x: f64, row: f64) -> Color {
+        let grain = hash(x.floor() as i64, row.floor() as i64, self.salt) - 0.5;
+        let wall = if self.flood {
+            let low = smoothstep(self.eave, self.eave + 4.0 * self.storey, row);
+            Part::Stone(0.45 + 0.4 * low + 0.1 * grain).paint()
+        } else {
+            let street = smoothstep(self.street - 1.6 * self.storey, self.street, row);
+            let wall = mix(self.stone, CRAG, (0.15 + 0.15 * grain) as f32);
+            mix(wall, LAMP.1, (0.4 * street) as f32)
+        };
         if row < self.eave {
-            let roof = Part::Roof(if along > 0.5 { 0.55 } else { 0.2 }).paint();
-            return Some((if rim { mix(roof, GLOW, 0.5) } else { roof }, false));
+            return wall;
         }
-        let (column, storey) = (
-            (x - self.from).floor() as i64,
-            (row - self.eave).floor() as i64,
-        );
-        if column % 3 == 1 && storey % 4 == 1 && x < self.to - 1.0 {
-            if hash(x.floor() as i64, row.floor() as i64, self.salt) < 0.12 {
-                return Some((Part::Window(true).paint(), true));
-            }
-            return Some((mix(self.tone, rgb(24, 22, 26), 0.3), false));
+        if row < self.eave + 1.0 {
+            return mix(wall, if self.flood { FLOOD.1 } else { LOW }, 0.2);
         }
-        Some((mix(self.tone, GLOW, if rim { 0.3 } else { 0.0 }), false))
+        if let (Some(bay), Some(storey)) = (self.bay_of(x), self.storey_of(row)) {
+            return self.window(bay, storey, wall);
+        }
+        wall
     }
 }
 
-/// A row of houses across `width` pixels with their eaves about `base`
-/// rows down, `scale` times the size of the farthest.
-fn street(width: f64, base: f64, scale: f64, salt: u64) -> Vec<House> {
-    const TONES: [Color; 5] = [
-        rgb(168, 146, 116),
-        rgb(184, 160, 124),
-        rgb(150, 132, 110),
-        rgb(194, 172, 138),
-        rgb(160, 140, 120),
-    ];
-    let mut houses = Vec::new();
-    let mut x = -hash(0, 0, salt) * 4.0 * scale;
+/// How a row of buildings is laid along the picture: across what span,
+/// with their eaves about how far down it, in storeys of what height, how
+/// many storeys tall, how many with stepped gables and how many lit by
+/// floodlights, and how many windows lit; and where along it there are
+/// none, so that what stands behind shows.
+struct Plan {
+    span: (f64, f64),
+    gaps: &'static [(f64, f64)],
+    eave: f64,
+    storey: f64,
+    storeys: (f64, f64),
+    gables: f64,
+    flood: f64,
+    lamps: f64,
+    salt: u64,
+}
+
+/// The buildings of a row laid out on the screen by its `plan`.
+fn street(place: &Place, plan: &Plan, width: f64) -> Vec<Building> {
+    let storey = plan.storey * place.unit;
+    let bay = (storey * 0.8).max(2.0);
+    let from = (place.middle + plan.span.0 * place.unit).max(-bay * 8.0);
+    let to = (place.middle + plan.span.1 * place.unit).min(width + bay * 8.0);
+    let mut buildings = Vec::new();
+    let mut x = from - hash(0, 0, plan.salt) * bay * 3.0;
     let mut i = 0;
-    while x < width {
-        let roll = |n: u64| hash(i, n as i64, salt);
-        let wide = scale * (4.5 + 5.0 * roll(1));
-        let eave = base - scale * (0.5 + 2.0 * roll(2));
-        let pitched = roll(3) < 0.6;
-        let ridge = eave - scale * if pitched { 1.2 + 1.2 * roll(4) } else { 1.0 };
-        houses.push(House {
-            from: x,
-            to: x + wide,
-            eave,
-            ridge,
-            pitched,
-            tone: TONES[(roll(5) * TONES.len() as f64) as usize % TONES.len()],
-            chimney: x + wide * (0.2 + 0.6 * roll(6)),
-            salt: salt ^ i as u64,
+    while x < to {
+        let roll = |n: i64| hash(i, n, plan.salt);
+        let bays = 3.0 + (roll(1) * 5.0).floor();
+        let wide = bays * bay + 2.0;
+        let across = (x + wide / 2.0 - place.middle) / place.unit;
+        if plan.gaps.iter().any(|gap| (gap.0..gap.1).contains(&across)) {
+            x += wide;
+            i += 1;
+            continue;
+        }
+        let storeys = plan.storeys.0 + (plan.storeys.1 - plan.storeys.0) * roll(2);
+        let gable = roll(3) < plan.gables;
+        let eave = place.row(plan.eave) - storey * (storeys - plan.storeys.0).round();
+        let roof = (storey
+            * if gable {
+                1.3 + 0.6 * roll(4)
+            } else {
+                1.1 + 0.7 * roll(4)
+            })
+        .round();
+        buildings.push(Building {
+            from: x.round(),
+            to: (x + wide).round(),
+            eave: eave.round(),
+            roof,
+            gable,
+            hip: !gable && roll(9) < 0.45 && wide > 3.0 * roof,
+            tone: (0.5 * roll(10)) as f32,
+            street: place.row(plan.eave) + 2.4 * storey,
+            storey,
+            bay,
+            stone: STONES[(roll(5) * 4.0) as usize % 4],
+            flood: roll(6) < plan.flood,
+            lamps: plan.lamps * (0.6 + 0.8 * roll(7)),
+            stack: (storey * (0.5 + 0.5 * roll(8))).max(1.0).round(),
+            salt: plan.salt ^ (i as u64).wrapping_mul(0x9e37),
         });
         x += wide;
         i += 1;
     }
-    houses
+    buildings
 }
 
-/// Everything in the evening view, laid out for a screen `width` cells
-/// across and `rows` rows down, `horizon` rows of it sky.
+/// What a pixel of the view shows: a colour that holds still, the sky,
+/// whose clouds drift, or something that changes as the flag stirs and
+/// the clock goes round.
+#[derive(Clone, Copy)]
+enum Paint {
+    Still(Color),
+    Sky,
+    Live,
+}
+
+/// A view laid out: the size and horizon it was laid out for, and what
+/// each pixel of it shows.
+type Laid = ((u16, u16, u16), Vec<Paint>);
+
+thread_local! {
+    /// The view as last laid out: what holds still in it is worked out
+    /// only once.
+    static LAID: RefCell<Option<Laid>> = const { RefCell::new(None) };
+}
+
+/// Long thin clouds as `(across, down, half length, thickness)` in picture
+/// units.
+const CLOUDS: [(f64, f64, f64, f64); 8] = [
+    (-0.22, 0.1, 0.32, 0.036),
+    (0.28, 0.17, 0.27, 0.028),
+    (0.04, 0.24, 0.24, 0.022),
+    (0.62, 0.05, 0.24, 0.026),
+    (-0.6, 0.2, 0.18, 0.02),
+    (-0.26, 0.34, 0.16, 0.012),
+    (0.56, 0.3, 0.17, 0.014),
+    (-0.95, 0.07, 0.26, 0.03),
+];
+
+/// Everything in the view at dusk, laid out for a screen `width` pixels
+/// across and `rows` down.
 struct View {
-    width: f64,
-    /// Pixel rows: two to a row of the screen.
-    pixels: f64,
-    horizon: f64,
+    place: Place,
+    /// Where the castle and its crag lie, bigger than the rest.
+    keep: Place,
     clock: f64,
-    /// The pixel row of the crag's foot and the tower's, behind the roofs
-    /// a little above the lists, and of the spire's among the trees.
-    foot: f64,
-    garden: f64,
-    castle: Castle,
-    tower: Tower,
-    spire: Option<Spire>,
-    /// Trees as `(across, row, radius)`, the far ones first.
-    trees: Vec<(f64, f64, f64)>,
-    /// Rows of houses, the nearest first, with how hazy each is.
-    streets: Vec<(Vec<House>, f64, f32)>,
+    time: (u8, u8),
+    /// Rows of the town's buildings in front of the monument, the
+    /// nearest first; then rows further off, in front of the clock tower,
+    /// the bank, the castle, and the last beyond the castle on the left.
+    near: Vec<Vec<Building>>,
+    first: Vec<Building>,
+    middle: Vec<Building>,
+    beyond: Vec<Building>,
+    west: Vec<Building>,
 }
 
 impl View {
-    fn new(width: u16, rows: u16, horizon: u16, clock: f64) -> Self {
-        let width = f64::from(width);
-        let pixels = 2.0 * f64::from(rows);
-        let horizon = 2.0 * f64::from(horizon);
-        // The lists begin about half as far again below the top as the
-        // horizon; the crag stands on ground just above them, its foot
-        // hidden behind the roofs, so the castle can stand tall.
-        let foot = (horizon * 1.45).min(pixels - 2.0);
-        let garden = horizon + (foot - horizon) * 0.5;
-        let size = ((foot - horizon * 0.2) / 1.05)
-            .min(width * 0.5 / CASTLE_WIDE)
-            .max(6.0);
-        let castle = Castle {
-            left: width * 0.36 - size * CASTLE_WIDE / 2.0,
-            size,
+    fn new(width: u16, height: u16, horizon: u16, clock: f64) -> Self {
+        let (width, rows) = (f64::from(width), 2.0 * f64::from(height));
+        // The home screen sets its lists 17/11 of `horizon` down.
+        let lists = 2.0 * f64::from(horizon) * 17.0 / 11.0;
+        let unit = (lists / 0.6).min(width / 1.3).max(20.0);
+        let place = Place {
+            middle: width / 2.0,
+            unit,
+            top: 0.0,
         };
-        let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
-        let tower = Tower {
-            // On a pixel's middle, so that it stands even.
-            middle: (width * 0.85).max(castle.right() + 6.0).floor() + 0.5,
-            size: (foot - horizon * 0.32).min(size * 1.4),
-            time: (now.hour(), now.minute()),
+        let keep = Place {
+            middle: place.middle + KEEP.1 * unit,
+            unit: unit * KEEP.0,
+            top: place.row(SUMMIT) - SUMMIT * unit * KEEP.0,
         };
-        let spire = (castle.left > 10.0).then(|| Spire {
-            middle: (castle.left * 0.5).floor() + 0.5,
-            size: (garden - horizon * 0.25).min(size * 0.9),
-        });
-        let grow = (horizon / 30.0).clamp(0.8, 2.4);
-        let mut trees = Vec::new();
-        let gardens = castle.right() + size * 0.15;
-        for (row, at) in [-0.5, 0.5].into_iter().enumerate() {
-            let mut x = -grow;
-            let mut i = 0;
-            while x < gardens {
-                let radius = grow * (1.3 + 1.8 * hash(i, row as i64, 21).powi(2));
-                let centre = foot + radius * at + grow * 2.0 * hash(i, row as i64, 25);
-                trees.push((x, centre, radius));
-                x += radius * (1.1 + 0.9 * hash(i, row as i64, 22));
-                i += 1;
-            }
+        let row = |eave: f64, storey: f64, salt: u64| Plan {
+            span: (-2.0, 2.0),
+            gaps: &[],
+            eave,
+            storey,
+            storeys: (3.0, 5.0),
+            gables: 0.3,
+            flood: 0.0,
+            lamps: 0.2,
+            salt,
+        };
+        // Rows of roofs below, each nearer and bigger than the last, down
+        // past the foot of the screen.
+        let mut near = Vec::new();
+        let (mut eave, mut storey) = (0.71, 0.024);
+        let mut salt = 41;
+        while place.row(eave - 0.08) < rows {
+            near.push(street(&place, &row(eave, storey, salt), width));
+            eave += storey * 3.6;
+            storey *= 1.24;
+            salt += 1;
         }
-        let land = (pixels - foot).max(2.0);
-        let scale = (land / 16.0).clamp(0.7, 2.0);
-        // The far roofs stand off the crag: beside it, and in the gardens.
-        let (crag_from, crag_to) = (castle.left + size * 0.3, castle.right() - size * 0.1);
-        let mut far = street(width, horizon + (foot - horizon) * 0.6, scale, 33);
-        far.retain(|house| house.to < crag_from || house.from > crag_to);
-        let streets = vec![
-            (street(width, foot + land * 0.7, scale * 1.7, 31), 0.0, 0.78),
-            (
-                street(width, foot + land * 0.35, scale * 1.3, 32),
-                0.03,
-                0.7,
-            ),
-            (far, 0.08, 0.7),
-        ];
-        Self {
+        near.reverse();
+        let first = street(&place, &row(0.63, 0.019, 51), width);
+        // The bank and the castle's crag stand clear of the rows beyond
+        // the nearest.
+        let middle = street(
+            &place,
+            &Plan {
+                gaps: &[(-0.6, -0.4), (-0.3, 0.15)],
+                flood: 0.08,
+                lamps: 0.3,
+                ..row(0.57, 0.015, 52)
+            },
             width,
-            pixels,
-            horizon,
+        );
+        let beyond = street(
+            &place,
+            &Plan {
+                gaps: &[(-0.6, -0.4), (-0.36, 0.5)],
+                storeys: (3.0, 6.0),
+                gables: 0.5,
+                lamps: 0.35,
+                ..row(0.53, 0.012, 53)
+            },
+            width,
+        );
+        let west = street(
+            &place,
+            &Plan {
+                span: (-2.0, -0.26),
+                storeys: (2.0, 4.0),
+                gables: 0.4,
+                flood: 0.0,
+                ..row(0.5, 0.01, 54)
+            },
+            width,
+        );
+        let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
+        Self {
+            place,
+            keep,
             clock,
-            foot,
-            garden,
-            castle,
-            tower,
-            spire,
-            trees,
-            streets,
+            time: (now.hour(), now.minute()),
+            near,
+            first,
+            middle,
+            beyond,
+            west,
         }
     }
 
-    /// The sky at `x` pixels across and `row` pixel rows down: deep blue
-    /// overhead, warming to the glow along the horizon, with long clouds
-    /// drifting east, lit from below.
+    /// The sky at the pixel `x` across and `row` down: deep blue overhead,
+    /// paling and then warming to the glow along the hills, with long thin
+    /// clouds drifting east, dark, their undersides lit low down.
     fn sky(&self, x: f64, row: f64) -> Color {
-        let t = (row / self.horizon).clamp(0.0, 1.0);
-        let mut color = if t < 0.5 {
-            mix(ZENITH, HIGH, (t / 0.5) as f32)
-        } else if t < 0.84 {
-            mix(HIGH, LOW, ((t - 0.5) / 0.34) as f32)
+        let (px, py) = self.place.picture(x, row);
+        let t = (py / HORIZON).clamp(0.0, 1.0);
+        let mut color = if t < 0.45 {
+            mix(ZENITH, HIGH, (t / 0.45) as f32)
+        } else if t < 0.82 {
+            mix(HIGH, LOW, ((t - 0.45) / 0.37) as f32)
         } else {
-            mix(LOW, GLOW, ((t - 0.84) / 0.16) as f32)
+            mix(LOW, GLOW, ((t - 0.82) / 0.18).powf(1.3) as f32)
         };
-        let span = self.width * 1.6;
-        let mut density: f64 = 0.0;
-        let mut underside: f64 = 0.0;
-        for (cx, cy, reach, thick) in [
-            (0.70, 0.42, 0.22, 0.09),
-            (0.18, 0.24, 0.15, 0.07),
-            (0.94, 0.16, 0.10, 0.06),
-            (0.42, 0.62, 0.12, 0.05),
-        ] {
-            let centre = (cx * self.width + self.clock * 0.015 + self.width * 0.3).rem_euclid(span)
-                - self.width * 0.3;
-            let along = (x - centre) / (reach * self.width);
-            let across = (row - cy * self.horizon) / (thick * self.horizon).max(1.5);
-            let here = smoothstep(1.0, 0.25, (along * along + across * across).sqrt());
-            if here > density {
-                density = here;
-                underside = smoothstep(-0.6, 1.0, across);
+        let dot = 1.0 / self.place.unit;
+        for (i, &(across, down, reach, thick)) in CLOUDS.iter().enumerate() {
+            let centre = (across + self.clock * 0.0008 + 1.6).rem_euclid(3.2) - 1.6;
+            let u = (px - centre) / reach;
+            if u.abs() >= 1.0 {
+                continue;
             }
-        }
-        if density > 0.0 {
-            let lit = (underside * (0.4 + 0.6 * t)).clamp(0.0, 1.0);
+            let wisp = noise(u * 3.0 + i as f64 * 3.1, 171 + i as u64);
+            let body = thick * (1.0 - u * u).powf(0.6) * (0.6 + 0.4 * wisp);
+            let off = (py - (down - 0.025 * u)) / body.max(0.6 * dot);
+            if off.abs() >= 1.0 {
+                continue;
+            }
+            let density = smoothstep(1.0, 0.35, off.abs());
+            let lit = smoothstep(0.15, 0.36, down) * smoothstep(-0.3, 1.0, off);
             color = mix(
                 color,
                 mix(CLOUD, CLOUD_LIT, lit as f32),
-                (0.85 * density) as f32,
+                (0.92 * density) as f32,
             );
         }
         color
     }
 
-    /// The colour of the pixel `x` across and `row` down: the nearest
-    /// thing standing there.
-    fn pixel(&self, x: f64, row: f64) -> Color {
+    /// The colour of the pixel `x` across and `row` down, and whether it
+    /// is sky: the nearest thing standing there.
+    fn pixel(&self, x: f64, row: f64) -> (Color, bool) {
         let (x, row) = (x + 0.5, row + 0.5);
-        let scale = |i: usize| [1.7, 1.3, 1.0][i];
-        let house = |i: usize| {
-            let (houses, haze, shade) = &self.streets[i];
-            houses
+        let place = &self.place;
+        let dot = 1.0 / place.unit;
+        let (px, py) = place.picture(x, row);
+        let built = |street: &[Building], haze: f32| {
+            street
                 .iter()
-                .find(|house| x >= house.from && x < house.to)
-                .and_then(|house| house.at(x, row, scale(i)))
-                .map(|(color, lit)| {
-                    let shaded = if lit { color } else { mix(color, NAVE, *shade) };
-                    mix(shaded, HAZE, *haze as f32)
-                })
+                .find(|b| x >= b.from && x < b.to)
+                .and_then(|b| b.at(x, row))
+                .map(|color| mix(color, HAZE, haze))
         };
-        if let Some(color) = house(0) {
-            return color;
-        }
-        if let Some(part) = self.tower.at(x, self.foot - row) {
-            return mix(part.paint(), HAZE, 0.04);
-        }
-        if let Some(color) = house(1) {
-            return color;
-        }
-        for &(cx, cy, radius) in self.trees.iter().rev() {
-            let (dx, dy) = (x - cx, cy - row);
-            let reach = (dx * dx + dy * dy * 1.3).sqrt() / radius;
-            let ragged = 0.18 * (hash(x.floor() as i64, row.floor() as i64, 23) - 0.5);
-            if reach < 1.0 + ragged {
-                let light = (0.5
-                    + 0.35 * dx / radius
-                    + 0.45 * dy / radius
-                    + 0.3 * (hash(x.floor() as i64, row.floor() as i64, 24) - 0.5))
-                    .clamp(0.0, 1.0);
-                return mix(mix(LEAF.0, LEAF.1, light as f32), HAZE, 0.06);
+        let found = |color: Color| (color, false);
+        let near = self.near.len();
+        for (i, street) in self.near.iter().enumerate() {
+            if let Some(color) = built(street, 0.02 * (near - i) as f32) {
+                return found(color);
             }
         }
-        if let Some(part) = self.spire.as_ref().and_then(|s| s.at(x, self.garden - row)) {
-            return mix(part.paint(), HAZE, 0.08);
+        let dx = (x - place.column(MONUMENT.0)) / place.unit;
+        if let Some(part) = monument(dx, py, dot) {
+            return found(part.paint());
         }
-        if let Some(color) = house(2) {
-            return color;
+        if let Some(color) = built(&self.first, 0.1) {
+            return found(color);
         }
-        if let Some(part) = self.castle.at(x, self.foot - row, self.clock) {
-            return mix(part.paint(), HAZE, 0.1);
+        if let Some(part) = tower(place, x, row, self.time) {
+            return found(part.paint());
         }
-        let up = self.horizon - row;
-        if up >= 0.0 {
-            let t = x / self.width;
-            let hills = self.horizon
-                * (0.05 + 0.035 * (t * 7.0 + 1.0).sin() + 0.02 * (t * 17.0).sin())
-                * smoothstep(0.45, 0.6, t);
-            if up < hills {
-                return mix(self.sky(x, self.horizon), HILLS, 0.6);
-            }
-            return self.sky(x, row);
+        if let Some(color) = hotel(place, x, row) {
+            return found(color);
         }
-        let deeper = ((row - self.horizon) / (self.pixels - self.horizon).max(1.0)) as f32;
-        mix(GARDEN, NAVE, deeper * 0.6)
+        if let Some(color) = built(&self.middle, 0.16) {
+            return found(color);
+        }
+        if let Some(color) = bank(place, x, row) {
+            return found(mix(color, HAZE, 0.06));
+        }
+        if let Some(color) = built(&self.beyond, 0.24) {
+            return found(color);
+        }
+        if let Some(part) = castle(&self.keep, x, row, self.clock) {
+            return found(mix(part.paint(), HAZE, 0.08));
+        }
+        let dx = (x - place.column(SPIRE.0)) / place.unit;
+        if let Some(part) = spire(dx, py, dot) {
+            return found(mix(part.paint(), HAZE, 0.2));
+        }
+        if let Some(color) = built(&self.west, 0.34) {
+            return found(color);
+        }
+        // The hills, low along the horizon, highest away to the left.
+        let hills = HORIZON
+            - 0.016 * smoothstep(-0.2, -0.7, px) * (1.0 + 0.4 * (px * 9.0).sin())
+            - 0.006 * smoothstep(0.35, 0.6, px) * (1.0 + (px * 14.0).sin());
+        if py >= hills {
+            let deep = smoothstep(hills, hills + 0.03, py);
+            return found(mix(
+                mix(HILLS, GLOW, 0.18),
+                mix(HILLS, CRAG, 0.4),
+                deep as f32,
+            ));
+        }
+        (self.sky(x, row), true)
+    }
+
+    /// Whether the pixel `x` across and `row` down shows the flag or the
+    /// clock, which change from frame to frame.
+    fn live(&self, x: f64, row: f64) -> bool {
+        let place = &self.place;
+        let keep = &self.keep;
+        let (wide, high) = flag_size(keep);
+        let pole = keep.column(FLAGPOLE.0);
+        let top = keep.row(FLAGPOLE.2);
+        let flag = (pole - 1.0..pole + wide + 2.0).contains(&x)
+            && (top - 2.0..top + high + 3.0).contains(&row);
+        let radius = clock_radius(place) + 1.0;
+        let clock = (x + 0.5 - place.column(TOWER)).abs() <= radius
+            && (row + 0.5 - place.row(CLOCK.0)).abs() <= radius;
+        flag || clock
     }
 }
 
-/// Paints the evening view over the whole of `area`, `horizon` rows of it
-/// sky, in its own colours.
+/// Paints the view over the whole of `area`, the lists beginning a little
+/// below `horizon` rows down, in its own colours.
 pub fn panorama(frame: &mut Frame, area: Rect, horizon: u16, clock: f64) {
     if area.width < 24 || area.height < 6 {
         return;
     }
-    let view = View::new(area.width, area.height, horizon.min(area.height - 1), clock);
+    let horizon = horizon.min(area.height - 1);
+    let view = View::new(area.width, area.height, horizon, clock);
+    let (width, rows) = (usize::from(area.width), 2 * usize::from(area.height));
+    let key = (area.width, area.height, horizon);
+    let place = |i: usize| ((i % width) as f64, (i / width) as f64);
+    let pixels: Vec<Color> = LAID.with_borrow_mut(|laid| {
+        if laid.as_ref().is_none_or(|(at, _)| *at != key) {
+            let paints = (0..rows * width)
+                .map(|i| {
+                    let (x, row) = place(i);
+                    if view.live(x, row) {
+                        return Paint::Live;
+                    }
+                    match view.pixel(x, row) {
+                        (_, true) => Paint::Sky,
+                        (color, false) => Paint::Still(color),
+                    }
+                })
+                .collect();
+            *laid = Some((key, paints));
+        }
+        let (_, paints) = laid.as_ref().expect("laid out just now");
+        paints
+            .iter()
+            .enumerate()
+            .map(|(i, paint)| match *paint {
+                Paint::Still(color) => color,
+                Paint::Sky => {
+                    let (x, row) = place(i);
+                    view.sky(x + 0.5, row + 0.5)
+                }
+                Paint::Live => {
+                    let (x, row) = place(i);
+                    view.pixel(x, row).0
+                }
+            })
+            .collect()
+    });
     let buf = frame.buffer_mut();
     for y in 0..area.height {
         for x in 0..area.width {
-            let (column, row) = (f64::from(x), 2.0 * f64::from(y));
-            let (top, bottom) = (view.pixel(column, row), view.pixel(column, row + 1.0));
+            let at = 2 * usize::from(y) * width + usize::from(x);
+            let (top, bottom) = (pixels[at], pixels[at + width]);
             let cell = &mut buf[(area.x + x, area.y + y)];
             cell.set_style(ratatui::style::Style::reset());
             if top == bottom {
@@ -768,7 +1262,6 @@ pub fn panorama(frame: &mut Frame, area: Rect, horizon: u16, clock: f64) {
             }
         }
     }
-    let _ = view.pixels;
     theme::keep_painted(buf, area);
 }
 
@@ -781,19 +1274,22 @@ pub fn draw(frame: &mut Frame, area: Rect, clock: f64) {
     }
     let (wide, high) = (2.0 * f64::from(area.width), 4.0 * f64::from(area.height));
     // The crag's foot just below the pane, where the writing seldom reaches.
-    let size = (high * 0.3).min(wide * 0.4 / CASTLE_WIDE);
-    let castle = Castle {
-        left: wide * 0.06,
-        size,
-    };
     let foot = high + 2.0;
-    let tower = Tower {
-        middle: wide - 11.5,
-        size: high * 0.45,
-        time: {
-            let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
-            (now.hour(), now.minute())
-        },
+    let unit = (high * 1.6).min(wide * 0.4 / 0.46);
+    let castle_place = Place {
+        middle: wide * 0.06 + 0.215 * unit,
+        unit,
+        top: foot - 0.56 * unit,
+    };
+    let tower_unit = high * 0.5 / 0.3;
+    let tower_place = Place {
+        middle: wide - 11.5 - TOWER * tower_unit,
+        unit: tower_unit,
+        top: high - 0.58 * tower_unit,
+    };
+    let time = {
+        let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
+        (now.hour(), now.minute())
     };
     let mut canvas = Braille::new(area);
     // Clock and flag are filled; the rest is outlined.
@@ -804,14 +1300,31 @@ pub fn draw(frame: &mut Frame, area: Rect, clock: f64) {
         })
     };
     canvas.outline(
-        (castle.left, foot - size * 1.2),
-        (castle.right() + 2.0, foot),
-        |x, y| faint(castle.at(f64::from(x) + 0.5, foot - f64::from(y) - 0.5, clock)),
+        (castle_place.middle - 0.24 * unit, castle_place.row(0.32)),
+        (castle_place.middle + 0.48 * unit, foot),
+        |x, y| {
+            faint(castle(
+                &castle_place,
+                f64::from(x) + 0.5,
+                f64::from(y) + 0.5,
+                clock,
+            ))
+        },
     );
     canvas.outline(
-        (tower.middle - 0.2 * tower.size, high - tower.size * 1.15),
-        (tower.middle + 0.25 * tower.size, high),
-        |x, y| faint(tower.at(f64::from(x) + 0.5, high - f64::from(y) - 0.5)),
+        (
+            tower_place.column(TOWER) - 0.06 * tower_unit,
+            tower_place.row(0.27),
+        ),
+        (tower_place.column(TOWER) + 0.06 * tower_unit, high),
+        |x, y| {
+            faint(tower(
+                &tower_place,
+                f64::from(x) + 0.5,
+                f64::from(y) + 0.5,
+                time,
+            ))
+        },
     );
     canvas.render(frame.buffer_mut());
 }

@@ -39,7 +39,7 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 - **ローカルの Git バックアップ**：書き終えて少し経つと、Vault の Markdown を Git にコミットできます。
   push はしません。
 - **Obsidian からの取り込み**：Vault を、添付ファイルと `.obsidian` の設定ごと、内容を変えずに新しいフォルダへコピーします。
-- **テーマ**：メインのテーマは古いヨーロッパの 4 つの場所で、夕暮れのモン・サン＝ミシェル、夏の夕方のエディンバラ、薄雲のかかったベネチア、夏の午後のドゥブロヴニクを描いています。
+- **テーマ**：メインのテーマは古いヨーロッパの 4 つの場所で、夕暮れのモン・サン＝ミシェル、日没直後のエディンバラ、薄雲のかかったベネチア、夏の午後のドゥブロヴニクを描いています。
   テーマごとに配色、上部のロゴ、背景の風景が変わります。
   ヨーロッパのほかに、日本の名所として、真夜中の東京、春の富士山、東京の夜桜のテーマもあります。
   動きはゆっくりで、`--no-motion` で止められます。
@@ -57,7 +57,7 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 <table>
   <tr>
     <td width="50%" align="center"><img src="docs/images/home-mont-saint-michel.png" alt="湾の向こうに見える夕暮れのモン・サン＝ミシェル"><br><code>mont-saint-michel</code>：夕暮れの湾に浮かぶモン・サン＝ミシェル</td>
-    <td width="50%" align="center"><img src="docs/images/home-edinburgh.png" alt="夕方の町の上、岩山に建つエディンバラ城"><br><code>edinburgh</code>：夏の夕方、町の上の岩山に建つ城</td>
+    <td width="50%" align="center"><img src="docs/images/home-edinburgh.png" alt="日没直後、町の屋根の向こうの岩山でライトアップされたエディンバラ城"><br><code>edinburgh</code>：日没直後、町の屋根の向こうの岩山に建つ城</td>
   </tr>
   <tr>
     <td width="50%" align="center"><img src="docs/images/home-venice.png" alt="サルーテ聖堂の円屋根が見えるベネチアの大運河"><br><code>venice</code>：薄雲のかかった空の下の大運河</td>
