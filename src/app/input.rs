@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::{
     App, Editor, INK_MS, Mode, Overlay, Screen, calendar, clipboard,
@@ -125,6 +125,16 @@ impl App {
             self.cycle_theme();
             return Ok(());
         }
+        if self.view.scenery {
+            if key.kind == KeyEventKind::Press {
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('f') => self.view.scenery = false,
+                    KeyCode::Char('t') => self.cycle_theme(),
+                    _ => {}
+                }
+            }
+            return Ok(());
+        }
         match self.view.screen {
             Screen::Vestibule => self.handle_home(key),
             Screen::Scriptorium => self.handle_editor(key),
@@ -136,6 +146,9 @@ impl App {
         let folder = self.home_folder().0;
         let calendar = self.calendar_for(&folder) && !self.view.home_on_folders;
         match key.code {
+            KeyCode::Char('f') if key.kind == KeyEventKind::Press && key.modifiers.is_empty() => {
+                self.view.scenery = true;
+            }
             KeyCode::Char('n') => {
                 self.view.overlay = Some(Overlay::NewNote {
                     title: String::new(),

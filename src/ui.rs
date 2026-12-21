@@ -82,6 +82,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
 pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
     let area = frame.area();
     frame.render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
+    if app.view.scenery && area.width >= 24 && area.height >= 6 {
+        home::draw_panorama(frame, area, area.height / 2, app);
+        app.view.theme.colorize(frame.buffer_mut(), area);
+        return ViewMetrics::default();
+    }
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         draw_small(frame, area, app.view.theme);
         app.view.theme.colorize(frame.buffer_mut(), area);
@@ -472,8 +477,14 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
             .map(|(key, what)| (key.as_str(), *what))
             .collect();
         let hints: &[(&str, &str)] = match (app.view.screen, area.width < 70) {
-            (Screen::Vestibule, true) => &[("n", "new"), ("Tab", "folders"), ("?", "help")],
+            (Screen::Vestibule, true) => &[
+                ("f", "scenery"),
+                ("n", "new"),
+                ("Tab", "folders"),
+                ("?", "help"),
+            ],
             (Screen::Vestibule, false) => &[
+                ("f", "scenery"),
                 ("n", "new"),
                 ("/", "search"),
                 ("j/k", "choose"),

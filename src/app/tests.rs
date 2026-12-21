@@ -8,6 +8,44 @@ use std::{env, io, path::PathBuf, rc::Rc};
 static NEXT_TEST: AtomicUsize = AtomicUsize::new(0);
 
 #[test]
+fn scenery_mode_keeps_home_navigation_and_allows_theme_changes() {
+    let path = env::temp_dir().join(format!("notrium-scenery-test-{}", std::process::id()));
+    let mut app = App::new(Vault::open(path.clone()).unwrap(), true);
+    app.vault.create_note("First").unwrap();
+    app.vault.create_note("Second").unwrap();
+    app.handle_key(key(KeyCode::Char('j'))).unwrap();
+    let selected = app.view.home_selected;
+    let theme = app.view.theme;
+    app.handle_key(key(KeyCode::Char('f'))).unwrap();
+    assert!(app.view.scenery);
+    assert!(app.ambient_motion());
+    for code in [
+        KeyCode::Char('n'),
+        KeyCode::Char('d'),
+        KeyCode::Char('k'),
+        KeyCode::Enter,
+    ] {
+        app.handle_key(key(code)).unwrap();
+    }
+    assert!(app.view.overlay.is_none());
+    assert_eq!(app.view.screen, Screen::Vestibule);
+    assert_eq!(app.view.home_selected, selected);
+    app.handle_key(key(KeyCode::Char('t'))).unwrap();
+    assert_eq!(app.view.theme, theme.next());
+    assert!(app.view.scenery);
+    app.view.motion = false;
+    assert!(!app.ambient_motion());
+    app.handle_key(key(KeyCode::Esc)).unwrap();
+    assert!(!app.view.scenery);
+    assert!(!app.view.should_quit);
+    app.handle_key(key(KeyCode::Char('f'))).unwrap();
+    app.handle_key(key(KeyCode::Char('f'))).unwrap();
+    assert!(!app.view.scenery);
+    assert_eq!(app.view.home_selected, selected);
+    fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
 fn graph_cache_rebuilds_only_when_links_change() {
     let path = env::temp_dir().join(format!("notrium-cache-test-{}", std::process::id()));
     let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
