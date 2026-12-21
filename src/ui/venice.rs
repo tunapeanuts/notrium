@@ -20,7 +20,50 @@ use std::f64::consts::PI;
 use ratatui::{Frame, layout::Rect, style::Color};
 
 use super::braille::Braille;
-use crate::theme::{self, GOLD, GRANITE, IVORY, NAVE, SEA, SLATE, mix};
+use crate::{
+    graph::Architecture,
+    theme::{self, GOLD, GRANITE, IVORY, NAVE, SEA, SLATE, Theme, mix},
+};
+
+/// Everything this theme brings: its name, the mark beside it, the
+/// colours the screens take on, the buildings the Graph raises, the
+/// scene on the Home screen and the faint lines behind the page.
+pub const THEME: Theme = Theme {
+    name: "venice",
+    mark: MARK,
+    palette: &PALETTE,
+    architecture: Architecture::European,
+    panorama: &panorama,
+    page: &draw,
+};
+
+/// The mark beside the name: the Salute in Braille dots, the lantern on
+/// its great dome, and the lesser dome with a bell tower on the right.
+const MARK: [&str; 4] = [
+    "....#.......",
+    "...###...#..",
+    "..#####.###.",
+    "############",
+];
+
+/// The stone palette as Venice has it: a dark ground with the green of the
+/// lagoon in it, terracotta for the accents, gilding for gold, the sky's
+/// blue, the canal's green and Venetian red, a little softened.
+const PALETTE: [(Color, Color); 13] = [
+    (theme::SHADOW, Color::Rgb(14, 19, 22)),
+    (theme::NAVE, Color::Rgb(19, 26, 30)),
+    (theme::APSE, Color::Rgb(31, 41, 46)),
+    (theme::MORTAR, Color::Rgb(68, 84, 90)),
+    (theme::GRANITE, Color::Rgb(152, 156, 150)),
+    (theme::IVORY, Color::Rgb(236, 228, 212)),
+    (theme::TAWNY, Color::Rgb(214, 164, 118)),
+    (theme::GOLD, Color::Rgb(230, 186, 98)),
+    (theme::SLATE, Color::Rgb(110, 152, 184)),
+    (theme::SEA, Color::Rgb(96, 172, 160)),
+    (theme::SAND, Color::Rgb(214, 182, 136)),
+    (theme::RUST, Color::Rgb(190, 86, 66)),
+    (theme::RUBRIC, Color::Rgb(204, 112, 90)),
+];
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::Rgb(r, g, b)

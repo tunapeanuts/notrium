@@ -22,7 +22,51 @@ use std::f64::consts::PI;
 use ratatui::{Frame, layout::Rect, style::Color};
 
 use super::braille::Braille;
-use crate::theme::{self, GRANITE, IVORY, NAVE, SLATE, mix};
+use crate::{
+    graph::Architecture,
+    theme::{self, GRANITE, IVORY, NAVE, SLATE, Theme, mix},
+};
+
+/// Everything this theme brings: its name, the mark beside it, the
+/// colours the screens take on, the buildings the Graph raises, the
+/// scene on the Home screen and the faint lines behind the page.
+pub const THEME: Theme = Theme {
+    name: "dubrovnik",
+    mark: MARK,
+    palette: &PALETTE,
+    architecture: Architecture::European,
+    panorama: &panorama,
+    page: &draw,
+};
+
+/// The mark beside the name: Dubrovnik in Braille dots, the round Minčeta
+/// tower with its turret, high on the town walls, which run on
+/// crenellated to the right.
+const MARK: [&str; 4] = [
+    "..#.#.......",
+    "..###.......",
+    ".#####.#.#..",
+    "############",
+];
+
+/// The stone palette as Dubrovnik has it: a dark ground with the deep blue
+/// of the Adriatic in it, terracotta for the accents, the low sun for gold,
+/// the sea's blue, the turquoise over its rocks and the red of the roofs.
+const PALETTE: [(Color, Color); 13] = [
+    (theme::SHADOW, Color::Rgb(12, 18, 26)),
+    (theme::NAVE, Color::Rgb(17, 25, 35)),
+    (theme::APSE, Color::Rgb(29, 41, 55)),
+    (theme::MORTAR, Color::Rgb(68, 82, 98)),
+    (theme::GRANITE, Color::Rgb(160, 158, 150)),
+    (theme::IVORY, Color::Rgb(240, 232, 216)),
+    (theme::TAWNY, Color::Rgb(220, 150, 106)),
+    (theme::GOLD, Color::Rgb(236, 190, 102)),
+    (theme::SLATE, Color::Rgb(98, 148, 200)),
+    (theme::SEA, Color::Rgb(84, 170, 172)),
+    (theme::SAND, Color::Rgb(222, 192, 146)),
+    (theme::RUST, Color::Rgb(198, 90, 62)),
+    (theme::RUBRIC, Color::Rgb(214, 116, 84)),
+];
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::Rgb(r, g, b)

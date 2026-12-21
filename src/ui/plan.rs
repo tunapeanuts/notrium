@@ -2,7 +2,9 @@
 //! plans drew a town, every building a small elevation standing where it
 //! stands. Each is a miniature of the building its notes raise (spire and
 //! gables for Gothic, dome and wings for Baroque, low gable and squat tower
-//! for Romanesque), larger the more notes it holds, its name beneath it.
+//! for Romanesque; or in Japanese style architecture, a castle in tiers on
+//! its stone base, a hall under a great roof, a house under a long one),
+//! larger the more notes it holds, its name beneath it.
 //! Where notes in two buildings link, a footpath of dots runs between their
 //! doors. Notes with no links are the figures in the open ground between:
 //! townsfolk mostly, and trees, lamps, stalls, benches, wells, each folder's
@@ -23,19 +25,19 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{braille::Braille, truncate};
 use crate::{
-    graph::{self, Building, NAME, Town},
+    graph::{self, Architecture, Building, NAME, Town},
     theme::{GOLD, GRANITE, IVORY, MORTAR, NAVE, SAND, TAWNY, mix},
 };
 
-/// Draws the plan in `inner`: the whole town if it fits there, drawn
-/// smaller as it must, or else the camera on the chosen building or
-/// figure, gliding over from `from` while `glide` runs to 1. The chosen
-/// one gilds as it does. Returns where the chosen one's miniature stands
-/// on the screen.
+/// Draws the plan in `inner`, built in `architecture`: the whole town if
+/// it fits there, drawn smaller as it must, or else the camera on the
+/// chosen building or figure, gliding over from `from` while `glide` runs
+/// to 1. The chosen one gilds as it does. Returns where the chosen one's
+/// miniature stands on the screen.
 pub fn draw(
     frame: &mut Frame,
     inner: Rect,
-    town: &Town,
+    (town, architecture): (&Town, Architecture),
     names: &[String],
     chosen: usize,
     from: Option<usize>,
@@ -104,9 +106,9 @@ pub fn draw(
         .map(|(building, &(x, y))| {
             let (x, y) = (x + offset.0, y + offset.1);
             let art = if building.style.is_none() {
-                figure_art(building, small)
+                figure_art(building, small, architecture)
             } else {
-                icon(building, largest)
+                icon(building, largest, architecture)
             };
             let left = if building.style.is_none() {
                 2 * x + 1 - art[0].len() as i32 / 2 - i32::from(small.is_none())
@@ -294,12 +296,12 @@ pub fn draw(
 pub fn approach(
     frame: &mut Frame,
     inner: Rect,
-    building: &Building,
+    (building, architecture): (&Building, Architecture),
     (from, to): (Rect, Rect),
     t: f32,
     color: ratatui::style::Color,
 ) {
-    let art = icon(building, 3);
+    let art = icon(building, 3, architecture);
     let (w, h) = (art[0].len() as f64, art.len() as f64);
     let t = f64::from(t.clamp(0.0, 1.0));
     let lerp = |a: f64, b: f64| a + (b - a) * t;

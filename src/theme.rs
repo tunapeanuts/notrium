@@ -1,4 +1,8 @@
-//! Palette and small colour/easing helpers shared by every screen.
+//! Themes, and the palette and small colour/easing helpers shared by every
+//! screen. A theme declares everything it brings as `THEME` in the module
+//! that draws its scenes; [`ThemeId::theme`] finds it there. The writer's
+//! own themes come from files beside the config, built and loaded by
+//! [`plugin`].
 //!
 //! The colours of an abbey on a tidal island, at night: dark granite in
 //! shadow, mortar lines, parchment pages, slate roofs, the grey-green bay and
@@ -7,11 +11,44 @@
 //! on the spire catching the evening. The ground is near black, the greys
 //! only faintly warm (neither blue nor brown), and nothing is paper white.
 
+pub mod plugin;
+
 use std::{cell::RefCell, collections::HashMap, fs, io, path::Path};
 
-use ratatui::{buffer::Buffer, layout::Rect, style::Color};
+use ratatui::{Frame, buffer::Buffer, layout::Rect, style::Color};
 
-/// Visual identity. More themes can supply their own palette and backdrop.
+use crate::{graph::Architecture, ui};
+
+/// Everything a theme brings, declared in one place: as `THEME` in the
+/// module that draws its scenes, so that a theme is one file and the line
+/// in [`ThemeId::theme`] that names it.
+pub struct Theme {
+    /// What `--theme` and the vault's `.notrium/theme` call it.
+    pub name: &'static str,
+    /// The mark beside the name in the header: four rows of Braille dots,
+    /// `#` for a dot, one character tall so it stands on the header's rule
+    /// without crossing it.
+    pub mark: [&'static str; 4],
+    /// What each of the stone colours the screens are drawn in becomes;
+    /// a colour between them moves with the nearest. Empty keeps the stone.
+    pub palette: &'static [(Color, Color)],
+    /// The buildings the Graph raises from the notes.
+    pub architecture: Architecture,
+    /// The scene behind the Home screen, its horizon at the given row,
+    /// moving with the clock.
+    pub panorama: &'static Panorama,
+    /// The faint lines behind the page in the Editor.
+    pub page: &'static Page,
+}
+
+/// How a theme draws the scene behind the Home screen: a function, or for
+/// a theme of the writer's own, the library that draws it.
+pub type Panorama = dyn Fn(&mut Frame, Rect, u16, f64) + Sync;
+
+/// How a theme draws the faint lines behind the page.
+pub type Page = dyn Fn(&mut Frame, Rect, f64) + Sync;
+
+/// Which theme the vault is drawn in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeId {
     /// Mont-Saint-Michel across its bay: dark granite, slate roofs and the
@@ -39,10 +76,14 @@ pub enum ThemeId {
     /// blossom pale in the lights, paper lanterns, and Tokyo Tower's
     /// orange far off.
     Yozakura,
+    /// A theme of the writer's own, built from a file in the `themes`
+    /// folder beside the config: the one at this place among them.
+    Plugin(u16),
 }
 
 impl ThemeId {
-    /// Every theme, in the order switching goes through them.
+    /// Every theme notrium comes with, in the order switching goes through
+    /// them; the writer's own come after them, by their names.
     pub const ALL: [Self; 7] = [
         Self::MontSaintMichel,
         Self::Edinburgh,
@@ -53,38 +94,48 @@ impl ThemeId {
         Self::Yozakura,
     ];
 
-    pub fn name(self) -> &'static str {
+    /// What the theme brings, from the module that draws it.
+    pub fn theme(self) -> &'static Theme {
         match self {
-            Self::MontSaintMichel => "mont-saint-michel",
-            Self::Edinburgh => "edinburgh",
-            Self::Venice => "venice",
-            Self::Dubrovnik => "dubrovnik",
-            Self::MidnightTokyo => "midnight-tokyo",
-            Self::MountFuji => "mount-fuji",
-            Self::Yozakura => "yozakura",
+            Self::MontSaintMichel => &ui::bay::THEME,
+            Self::Edinburgh => &ui::edinburgh::THEME,
+            Self::Venice => &ui::venice::THEME,
+            Self::Dubrovnik => &ui::dubrovnik::THEME,
+            Self::MidnightTokyo => &ui::tokyo::THEME,
+            Self::MountFuji => &ui::fuji::THEME,
+            Self::Yozakura => &ui::yozakura::THEME,
+            Self::Plugin(at) => plugin::installed()
+                .get(usize::from(at))
+                .unwrap_or(&ui::bay::THEME),
         }
+    }
+
+    /// Every theme there is: those notrium comes with, then the writer's
+    /// own.
+    pub fn every() -> impl Iterator<Item = Self> {
+        let own = plugin::installed().len().min(usize::from(u16::MAX));
+        Self::ALL
+            .into_iter()
+            .chain((0..own as u16).map(Self::Plugin))
+    }
+
+    pub fn name(self) -> &'static str {
+        self.theme().name
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            // "stone" is what the theme was called before it was named for its place.
-            "mont-saint-michel" | "stone" => Some(Self::MontSaintMichel),
-            "edinburgh" => Some(Self::Edinburgh),
-            "venice" => Some(Self::Venice),
-            "dubrovnik" => Some(Self::Dubrovnik),
-            "midnight-tokyo" => Some(Self::MidnightTokyo),
-            "mount-fuji" => Some(Self::MountFuji),
-            "yozakura" => Some(Self::Yozakura),
-            _ => None,
+        let value = value.trim().to_ascii_lowercase();
+        // "stone" is what the theme was called before it was named for its place.
+        if value == "stone" {
+            return Some(Self::MontSaintMichel);
         }
+        Self::every().find(|theme| theme.name() == value)
     }
 
     pub fn next(self) -> Self {
-        let at = Self::ALL
-            .iter()
-            .position(|&theme| theme == self)
-            .unwrap_or(0);
-        Self::ALL[(at + 1) % Self::ALL.len()]
+        let mut every = Self::every();
+        every.find(|&theme| theme == self);
+        every.next().unwrap_or_default()
     }
 
     pub fn load(root: &Path) -> Self {
@@ -104,26 +155,33 @@ impl ThemeId {
     /// rendering. The geometry is shared; the backdrop is selected separately,
     /// and a backdrop painted in its own colours keeps them.
     pub fn colorize(self, buffer: &mut Buffer, area: Rect) {
-        let painted = PAINTED.with_borrow_mut(std::mem::take);
-        let palette = match self {
-            Self::MontSaintMichel => return,
-            Self::Edinburgh => &EDINBURGH,
-            Self::Venice => &VENICE,
-            Self::Dubrovnik => &DUBROVNIK,
-            Self::MidnightTokyo => &MIDNIGHT_TOKYO,
-            Self::MountFuji => &MOUNT_FUJI,
-            Self::Yozakura => &YOZAKURA,
-        };
-        let mut mapped = HashMap::new();
-        for y in area.top()..area.bottom() {
-            for x in area.left()..area.right() {
-                if let Some(cell) = buffer.cell_mut((x, y)) {
-                    if painted.get(&(x, y)) == Some(&(cell.fg, cell.bg)) {
-                        continue;
-                    }
+        colorize_with(self.theme().palette, buffer, area);
+    }
+}
+
+/// What [`ThemeId::colorize`] does, with the palette given.
+fn colorize_with(palette: &[(Color, Color)], buffer: &mut Buffer, area: Rect) {
+    let painted = PAINTED.with_borrow_mut(std::mem::take);
+    if palette.is_empty() {
+        return;
+    }
+    let mut mapped = HashMap::new();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            if let Some(cell) = buffer.cell_mut((x, y)) {
+                // A painted colour is kept while nothing has been drawn
+                // over the cell since.
+                let kept = painted.get(&(x, y)).filter(|&&(fg, bg)| {
+                    fg.is_none_or(|fg| fg == cell.fg) && bg.is_none_or(|bg| bg == cell.bg)
+                });
+                let (keep_fg, keep_bg) =
+                    kept.map_or((false, false), |(fg, bg)| (fg.is_some(), bg.is_some()));
+                if !keep_fg {
                     cell.fg = *mapped
                         .entry(cell.fg)
                         .or_insert_with(|| recolor(palette, cell.fg));
+                }
+                if !keep_bg {
                     cell.bg = *mapped
                         .entry(cell.bg)
                         .or_insert_with(|| recolor(palette, cell.bg));
@@ -133,10 +191,14 @@ impl ThemeId {
     }
 }
 
+/// The colours of a cell a backdrop painted in their final colours: the
+/// foreground, the background, or both.
+type Kept = (Option<Color>, Option<Color>);
+
 thread_local! {
     /// Cells a backdrop has painted in their final colours for this frame,
     /// with those colours.
-    static PAINTED: RefCell<HashMap<(u16, u16), (Color, Color)>> = RefCell::new(HashMap::new());
+    static PAINTED: RefCell<HashMap<(u16, u16), Kept>> = RefCell::new(HashMap::new());
 }
 
 /// Marks the cells of `area` as painted by a backdrop in their final
@@ -147,129 +209,21 @@ pub fn keep_painted(buffer: &Buffer, area: Rect) {
         for y in area.top()..area.bottom() {
             for x in area.left()..area.right() {
                 if let Some(cell) = buffer.cell((x, y)) {
-                    painted.insert((x, y), (cell.fg, cell.bg));
+                    painted.insert((x, y), (Some(cell.fg), Some(cell.bg)));
                 }
             }
         }
     });
 }
 
-/// The stone palette as Edinburgh has it: a dark ground with the blue of
-/// the late evening in it, honey sandstone for the accents, the low sun for
-/// gold, the saltire's blue and the green of the gardens, muted.
-const EDINBURGH: [(Color, Color); 13] = [
-    (SHADOW, Color::Rgb(15, 17, 21)),
-    (NAVE, Color::Rgb(21, 24, 30)),
-    (APSE, Color::Rgb(34, 38, 46)),
-    (MORTAR, Color::Rgb(74, 80, 92)),
-    (GRANITE, Color::Rgb(158, 151, 140)),
-    (IVORY, Color::Rgb(232, 224, 206)),
-    (TAWNY, Color::Rgb(204, 168, 116)),
-    (GOLD, Color::Rgb(230, 184, 104)),
-    (SLATE, Color::Rgb(116, 144, 180)),
-    (SEA, Color::Rgb(118, 160, 118)),
-    (SAND, Color::Rgb(198, 168, 126)),
-    (RUST, Color::Rgb(184, 88, 74)),
-    (RUBRIC, Color::Rgb(202, 114, 98)),
-];
-
-/// The stone palette as Venice has it: a dark ground with the green of the
-/// lagoon in it, terracotta for the accents, gilding for gold, the sky's
-/// blue, the canal's green and Venetian red, a little softened.
-const VENICE: [(Color, Color); 13] = [
-    (SHADOW, Color::Rgb(14, 19, 22)),
-    (NAVE, Color::Rgb(19, 26, 30)),
-    (APSE, Color::Rgb(31, 41, 46)),
-    (MORTAR, Color::Rgb(68, 84, 90)),
-    (GRANITE, Color::Rgb(152, 156, 150)),
-    (IVORY, Color::Rgb(236, 228, 212)),
-    (TAWNY, Color::Rgb(214, 164, 118)),
-    (GOLD, Color::Rgb(230, 186, 98)),
-    (SLATE, Color::Rgb(110, 152, 184)),
-    (SEA, Color::Rgb(96, 172, 160)),
-    (SAND, Color::Rgb(214, 182, 136)),
-    (RUST, Color::Rgb(190, 86, 66)),
-    (RUBRIC, Color::Rgb(204, 112, 90)),
-];
-
-/// The stone palette as Dubrovnik has it: a dark ground with the deep blue
-/// of the Adriatic in it, terracotta for the accents, the low sun for gold,
-/// the sea's blue, the turquoise over its rocks and the red of the roofs.
-const DUBROVNIK: [(Color, Color); 13] = [
-    (SHADOW, Color::Rgb(12, 18, 26)),
-    (NAVE, Color::Rgb(17, 25, 35)),
-    (APSE, Color::Rgb(29, 41, 55)),
-    (MORTAR, Color::Rgb(68, 82, 98)),
-    (GRANITE, Color::Rgb(160, 158, 150)),
-    (IVORY, Color::Rgb(240, 232, 216)),
-    (TAWNY, Color::Rgb(220, 150, 106)),
-    (GOLD, Color::Rgb(236, 190, 102)),
-    (SLATE, Color::Rgb(98, 148, 200)),
-    (SEA, Color::Rgb(84, 170, 172)),
-    (SAND, Color::Rgb(222, 192, 146)),
-    (RUST, Color::Rgb(198, 90, 62)),
-    (RUBRIC, Color::Rgb(214, 116, 84)),
-];
-
-/// The stone palette as Tokyo has it at midnight: a dark ground with the
-/// indigo of the night sky in it, the orange of Tokyo Tower's lights for
-/// the accents, lamplight for gold, cold office light for the blues and
-/// the red of the lights on the roofs, a little toward pink.
-const MIDNIGHT_TOKYO: [(Color, Color); 13] = [
-    (SHADOW, Color::Rgb(10, 11, 20)),
-    (NAVE, Color::Rgb(14, 16, 28)),
-    (APSE, Color::Rgb(27, 29, 48)),
-    (MORTAR, Color::Rgb(64, 66, 98)),
-    (GRANITE, Color::Rgb(156, 154, 174)),
-    (IVORY, Color::Rgb(236, 232, 242)),
-    (TAWNY, Color::Rgb(240, 144, 78)),
-    (GOLD, Color::Rgb(248, 198, 112)),
-    (SLATE, Color::Rgb(122, 150, 226)),
-    (SEA, Color::Rgb(98, 192, 206)),
-    (SAND, Color::Rgb(222, 192, 162)),
-    (RUST, Color::Rgb(214, 72, 88)),
-    (RUBRIC, Color::Rgb(236, 110, 134)),
-];
-
-/// The stone palette as Fuji has it on a spring morning: a dark ground with
-/// the blue of the sky in it, the pink of the blossom for the accents, the
-/// morning sun for gold, the sky's blue, the green of the copper roofs and
-/// the pagoda's vermilion.
-const MOUNT_FUJI: [(Color, Color); 13] = [
-    (SHADOW, Color::Rgb(15, 17, 28)),
-    (NAVE, Color::Rgb(21, 23, 37)),
-    (APSE, Color::Rgb(35, 38, 58)),
-    (MORTAR, Color::Rgb(74, 78, 104)),
-    (GRANITE, Color::Rgb(160, 160, 174)),
-    (IVORY, Color::Rgb(244, 240, 242)),
-    (TAWNY, Color::Rgb(238, 164, 186)),
-    (GOLD, Color::Rgb(246, 204, 122)),
-    (SLATE, Color::Rgb(112, 162, 232)),
-    (SEA, Color::Rgb(112, 180, 162)),
-    (SAND, Color::Rgb(228, 204, 180)),
-    (RUST, Color::Rgb(222, 84, 64)),
-    (RUBRIC, Color::Rgb(238, 126, 140)),
-];
-
-/// The stone palette as the cherry trees have it at night: a dark ground
-/// with the violet of the night sky in it, the pink of the blossom in the
-/// lights for the accents, Tokyo Tower's orange for gold, a violet blue,
-/// the green of the grass under the lamps and the red of the lanterns.
-const YOZAKURA: [(Color, Color); 13] = [
-    (SHADOW, Color::Rgb(13, 11, 26)),
-    (NAVE, Color::Rgb(19, 16, 36)),
-    (APSE, Color::Rgb(33, 28, 58)),
-    (MORTAR, Color::Rgb(72, 62, 104)),
-    (GRANITE, Color::Rgb(164, 154, 186)),
-    (IVORY, Color::Rgb(246, 238, 248)),
-    (TAWNY, Color::Rgb(240, 168, 206)),
-    (GOLD, Color::Rgb(250, 176, 92)),
-    (SLATE, Color::Rgb(136, 140, 236)),
-    (SEA, Color::Rgb(112, 206, 150)),
-    (SAND, Color::Rgb(232, 206, 196)),
-    (RUST, Color::Rgb(232, 86, 100)),
-    (RUBRIC, Color::Rgb(244, 132, 172)),
-];
+/// Marks one cell's colours as painted in their final colours, the
+/// foreground, the background or both, as [`keep_painted`] does a whole
+/// area's: lines drawn over a page whose ground still takes the palette.
+pub fn keep_painted_colors(position: (u16, u16), fg: Option<Color>, bg: Option<Color>) {
+    PAINTED.with_borrow_mut(|painted| {
+        painted.insert(position, (fg, bg));
+    });
+}
 
 /// A colour moved from the stone palette to `palette`: by its nearest
 /// colour there, keeping most of how far it lies from it.
@@ -318,6 +272,11 @@ pub const SAND: Color = Color::Rgb(172, 158, 134);
 pub const RUST: Color = Color::Rgb(168, 98, 86);
 /// Rubric: the faded red ink scribes kept for titles.
 pub const RUBRIC: Color = Color::Rgb(192, 124, 104);
+
+/// The stone colours, in the order a palette gives what each becomes.
+pub const STONE: [Color; 13] = [
+    SHADOW, NAVE, APSE, MORTAR, GRANITE, IVORY, TAWNY, GOLD, SLATE, SEA, SAND, RUST, RUBRIC,
+];
 
 fn channels(color: Color) -> (f32, f32, f32) {
     match color {
@@ -398,6 +357,31 @@ mod tests {
         buffer[(0, 0)].set_bg(SEA);
         ThemeId::Venice.colorize(&mut buffer, Rect::new(0, 0, 1, 1));
         assert_eq!(buffer[(0, 0)].bg, Color::Rgb(96, 172, 160));
+    }
+
+    #[test]
+    fn every_theme_declares_its_mark_palette_and_architecture() {
+        for id in ThemeId::ALL {
+            let theme = id.theme();
+            let width = theme.mark[0].len();
+            assert!(width > 0 && width % 2 == 0, "{id:?}");
+            assert!(theme.mark.iter().all(|row| row.len() == width), "{id:?}");
+            // Each stone colour once, or none at all.
+            if !theme.palette.is_empty() {
+                let mut sources: Vec<Color> = theme.palette.iter().map(|&(from, _)| from).collect();
+                sources.dedup();
+                assert_eq!(sources, STONE, "{id:?}");
+            }
+            let japan = matches!(
+                id,
+                ThemeId::MidnightTokyo | ThemeId::MountFuji | ThemeId::Yozakura
+            );
+            assert_eq!(
+                theme.architecture == Architecture::Japanese,
+                japan,
+                "{id:?}"
+            );
+        }
     }
 
     #[test]

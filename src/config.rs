@@ -33,6 +33,11 @@ pub struct Preferences {
 
 /// Where the config is read from, if there is a home folder to find it in.
 pub fn path() -> Option<PathBuf> {
+    Some(directory()?.join("config.toml"))
+}
+
+/// The folder the config is in, beside the writer's own themes.
+pub fn directory() -> Option<PathBuf> {
     let dir = if cfg!(windows) {
         env::var_os("APPDATA").map(PathBuf::from)
     } else {
@@ -41,7 +46,7 @@ pub fn path() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
     }?;
-    Some(dir.join("notrium").join("config.toml"))
+    Some(dir.join("notrium"))
 }
 
 /// Create a starter config on first use, then load the user's preferences.

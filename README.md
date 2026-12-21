@@ -20,12 +20,12 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 - **Plain files.** Notes are `.md` files in nested folders. notrium reads them recursively and writes them back in place, saving about two-thirds of a second after you stop typing.
 - **Vim-style editing.** Normal, insert and visual modes with the common motions and operators, `:` commands and undo. Lists, numbered lists, tasks and quotes continue onto the next line as they do in VS Code, and `Tab` indents a list item. In Normal mode, `Tab` opens the vault's folders and notes as a tree beside the page. `:table 3x4` puts in an empty table of three columns and four rows.
 - **A preview set like GitHub's.** Headings, lists, task lists, tables, alerts (`> [!NOTE]` and the rest), code blocks you can copy with one key, TeX math laid out in terminal characters with its letters in mathematical italic, and Mermaid diagrams (flowcharts, sequence, state, class and ER diagrams, and pie charts) drawn with box-drawing characters.
-- **Links and a town-shaped graph.** `[[Note]]` links and Markdown links such as `[text](Note.md)` connect notes. In the Graph, each group of linked notes becomes a building, Baroque, Gothic or Romanesque by how its links are shaped, and notes without links stand in the streets as people and objects. Enter a building to see its notes as its doorway, windows, statues and columns, with their links and backlinks beside it.
+- **Links and a town-shaped graph.** `[[Note]]` links and Markdown links such as `[text](Note.md)` connect notes. In the Graph, each group of linked notes becomes a building, Baroque, Gothic or Romanesque by how its links are shaped (in Japanese style architecture with the themes of Japan), and notes without links stand in the streets as people and objects. Enter a building to see its notes as its doorway, windows, statues and columns, with their links and backlinks beside it.
 - **Search.** Fuzzy search on titles, and substring search through every note's text. Opening a note found by its text puts the cursor on the first place the word appears, and `n` goes on to the next.
 - **Daily calendar.** Show any folder as a month calendar. Notes named by date (`2026-06-15.md`) are marked on it, and choosing an empty day creates that day's note.
 - **Local Git backups.** Optionally commit the vault's Markdown to Git a little while after you stop writing. Nothing is ever pushed.
 - **Obsidian import.** Copy a vault, with its attachments and `.obsidian` settings, into a new folder without changing a byte.
-- **Themes.** The main themes are four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh in the blue hour, Venice under thin cloud and Dubrovnik on a summer afternoon. Beyond Europe there are famous places in Japan: Tokyo at midnight, Mount Fuji in spring and cherry blossom at night in Tokyo. The motion is slow and calm, and `--no-motion` turns it off.
+- **Themes.** The main themes are four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh in the blue hour, Venice under thin cloud and Dubrovnik on a summer afternoon. Beyond Europe there are famous places in Japan: Tokyo at midnight, Mount Fuji in spring and cherry blossom at night in Tokyo. The motion is slow and calm, and `--no-motion` turns it off. A theme of your own is one Rust file put beside the config.
 
 ## The editor
 
@@ -66,6 +66,7 @@ Beyond Europe, there are also themes from famous places in Japan.
 
 Press `t` on the Home and Graph screens, or `Ctrl+T` anywhere, to move to the next theme.
 The choice is saved in the vault, and `--theme` sets one for a single session.
+You can add themes of your own as well: see [Your own themes](#your-own-themes).
 
 ## Build a town
 
@@ -94,6 +95,16 @@ The chosen note's links and backlinks are listed beside it.
 | A chain of chapters, built Gothic | Recipes round one note, built Baroque |
 | --- | --- |
 | ![A tall Gothic building whose windows are the chapters of a novel, the middle chapter as its doorway](docs/images/graph-gothic.png) | ![A wide Baroque building under a dome, each recipe a statue in a niche and the note that lists them the doorway](docs/images/graph-baroque.png) |
+
+With the themes of Japan (`midnight-tokyo`, `mount-fuji` and `yozakura`), the town is built in Japanese style architecture instead.
+The same links raise the same shapes:
+
+- **Castle**: links that run on in a chain build it in tiers on a stone base, each tier under eaves that turn up at the ends.
+- **Hall**: links gathered round one note build it wide under a great roof, with a curved gable over the middle.
+- **House**: anything in between builds it under one long, low roof.
+
+Inside, the most linked note is the gate, a note with two links or more a lattice window or a window, and a note at the end of a path a paper lantern.
+A note alone stands as a pillar on its foundation stone.
 
 ## Install
 
@@ -189,6 +200,17 @@ If something in the file cannot be used, the status line says what when notrium 
 
 `search` opens the search of every note, as `/` does.
 `find`, which has no key of its own, works like Vim's `/`, with case ignored as in the search: type a word and the cursor goes to it in this note, `n` and `N` go on to the next, and the search lists the notes that contain it.
+
+### Your own themes
+
+A theme of your own is one Rust file in the `themes` folder beside `config.toml` (`~/.config/notrium/themes/`).
+When notrium starts, it builds each file there with your Rust toolchain and loads it, and `t` and `Ctrl+T` come to it after the themes above.
+The first build can take a minute, and needs the network to fetch Ratatui and yozakura-terminal; after that, a file is built again only when it changes.
+The file's name without `.rs` is the theme's name, which `--theme` also takes.
+If a file does not build, the status line says so and names a log of the compiler's errors.
+
+To write one, start from [docs/themes/moonlit-bay.rs](docs/themes/moonlit-bay.rs); [docs/themes.md](docs/themes.md) says what a theme file can contain.
+A theme is a program and runs with notrium's rights, as a Vim plugin does, so add only themes you trust.
 
 ### Obsidian vaults
 

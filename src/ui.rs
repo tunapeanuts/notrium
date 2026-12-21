@@ -1,14 +1,14 @@
 //! Rendering. Each screen draws a still frame with Ratatui widgets; `fx` then
 //! animates the frame (transitions, glows) from the timestamps in `App::anim`.
 
-mod bay;
+pub(crate) mod bay;
 mod braille;
 mod cloister;
-mod dubrovnik;
-mod edinburgh;
+pub(crate) mod dubrovnik;
+pub(crate) mod edinburgh;
 mod facade;
 mod files;
-mod fuji;
+pub(crate) mod fuji;
 mod home;
 pub(crate) mod markdown;
 mod math;
@@ -16,10 +16,10 @@ mod mermaid;
 mod ornament;
 mod overlay;
 mod plan;
-mod tokyo;
-mod venice;
+pub(crate) mod tokyo;
+pub(crate) mod venice;
 pub(crate) mod write;
-mod yozakura;
+pub(crate) mod yozakura;
 
 use std::{
     path::{MAIN_SEPARATOR, Path, PathBuf},
@@ -140,82 +140,9 @@ pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
     metrics
 }
 
-/// Mont-Saint-Michel in Braille dots, one character tall so it stands on the
-/// header's rule without crossing it: the spire on the abbey church, the
-/// village climbing the gentle slope on the left, the sheer walls of the
-/// Merveille on the right, and the shore beneath.
-const MONT: [&str; 4] = [
-    "........#...",
-    ".......###..",
-    "....#######.",
-    "############",
-];
-
-/// Edinburgh Castle the same way: the flag over the palace, its turrets
-/// and walls, and the crag beneath.
-const CASTLE: [&str; 4] = [
-    "......#.....",
-    "..#.#####.#.",
-    ".##########.",
-    "############",
-];
-
-/// The Salute the same way: the lantern on its great dome, and the lesser
-/// dome with a bell tower on the right.
-const DOME: [&str; 4] = [
-    "....#.......",
-    "...###...#..",
-    "..#####.###.",
-    "############",
-];
-
-/// Dubrovnik the same way: the round Minčeta tower with its turret, high
-/// on the town walls, which run on crenellated to the right.
-const MINCETA: [&str; 4] = [
-    "..#.#.......",
-    "..###.......",
-    ".#####.#.#..",
-    "############",
-];
-
-/// Tokyo the same way: Tokyo Tower's antenna and deck on the left, above
-/// the office towers of the city around it.
-const TOKYO: [&str; 4] = [
-    "..#.........",
-    "..#......#..",
-    ".###..##.##.",
-    "############",
-];
-
-/// Fuji the same way: its flat summit and long slopes, and the pagoda on
-/// the right, its spire over a roof.
-const FUJI: [&str; 4] = [
-    "....##....#.",
-    "...####..###",
-    "..######..#.",
-    "############",
-];
-
-/// The cherry trees at night the same way: Tokyo Tower in the middle, and
-/// the trees on either bank leaning toward it.
-const YOZAKURA: [&str; 4] = [
-    "#....#.....#",
-    "##...#....##",
-    "###.###..###",
-    "############",
-];
-
 /// The theme's mark as one row of Braille cells.
 pub fn mark(theme: ThemeId) -> String {
-    let rows = match theme {
-        ThemeId::MontSaintMichel => MONT,
-        ThemeId::Edinburgh => CASTLE,
-        ThemeId::Venice => DOME,
-        ThemeId::Dubrovnik => MINCETA,
-        ThemeId::MidnightTokyo => TOKYO,
-        ThemeId::MountFuji => FUJI,
-        ThemeId::Yozakura => YOZAKURA,
-    };
+    let rows = theme.theme().mark;
     // Dot bits of a Braille cell, by (column, row) within the cell.
     const BITS: [[u32; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
     (0..rows[0].len() / 2)

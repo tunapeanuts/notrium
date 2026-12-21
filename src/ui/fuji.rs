@@ -26,7 +26,51 @@ use std::cell::RefCell;
 use ratatui::{Frame, layout::Rect, style::Color};
 
 use super::braille::Braille;
-use crate::theme::{self, GRANITE, IVORY, NAVE, RUBRIC, RUST, mix};
+use crate::{
+    graph::Architecture,
+    theme::{self, GRANITE, IVORY, NAVE, RUBRIC, RUST, Theme, mix},
+};
+
+/// Everything this theme brings: its name, the mark beside it, the
+/// colours the screens take on, the buildings the Graph raises, the
+/// scene on the Home screen and the faint lines behind the page.
+pub const THEME: Theme = Theme {
+    name: "mount-fuji",
+    mark: MARK,
+    palette: &PALETTE,
+    architecture: Architecture::Japanese,
+    panorama: &panorama,
+    page: &draw,
+};
+
+/// The mark beside the name: Fuji in Braille dots, its flat summit and
+/// long slopes, and the pagoda on the right, its spire over a roof.
+const MARK: [&str; 4] = [
+    "....##....#.",
+    "...####..###",
+    "..######..#.",
+    "############",
+];
+
+/// The stone palette as Fuji has it on a spring morning: a dark ground with
+/// the blue of the sky in it, the pink of the blossom for the accents, the
+/// morning sun for gold, the sky's blue, the green of the copper roofs and
+/// the pagoda's vermilion.
+const PALETTE: [(Color, Color); 13] = [
+    (theme::SHADOW, Color::Rgb(15, 17, 28)),
+    (theme::NAVE, Color::Rgb(21, 23, 37)),
+    (theme::APSE, Color::Rgb(35, 38, 58)),
+    (theme::MORTAR, Color::Rgb(74, 78, 104)),
+    (theme::GRANITE, Color::Rgb(160, 160, 174)),
+    (theme::IVORY, Color::Rgb(244, 240, 242)),
+    (theme::TAWNY, Color::Rgb(238, 164, 186)),
+    (theme::GOLD, Color::Rgb(246, 204, 122)),
+    (theme::SLATE, Color::Rgb(112, 162, 232)),
+    (theme::SEA, Color::Rgb(112, 180, 162)),
+    (theme::SAND, Color::Rgb(228, 204, 180)),
+    (theme::RUST, Color::Rgb(222, 84, 64)),
+    (theme::RUBRIC, Color::Rgb(238, 126, 140)),
+];
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::Rgb(r, g, b)
