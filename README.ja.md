@@ -194,6 +194,8 @@ Editor のキーも同じ設定ファイルで変えられます。このファ�
 書かなかったキーは、標準の動作のままです。
 
 ```toml
+default_vault = "~/defalt_vault_path"   # デフォルトで開くディレクトリ
+
 [keys.insert]            # 入力中
 "C-a" = "first_nonblank"
 "C-f" = "move_right"

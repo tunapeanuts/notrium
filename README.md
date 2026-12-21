@@ -170,6 +170,8 @@ The editor's keys can also be changed in this config file, which is shared by ev
 Each table binds keys to actions, and a key you do not mention keeps its standard action.
 
 ```toml
+default_vault = "~/defalt_vault_path"   # default path when opening
+
 [keys.insert]            # while writing
 "C-a" = "first_nonblank"
 "C-f" = "move_right"
