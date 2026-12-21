@@ -35,8 +35,8 @@ pub const THEME: Theme = Theme {
     mark: MARK,
     palette: &PALETTE,
     architecture: Architecture::European,
-    panorama,
-    page: draw,
+    panorama: &panorama,
+    page: &draw,
 };
 
 /// The mark beside the name: Dubrovnik in Braille dots, the round Minčeta

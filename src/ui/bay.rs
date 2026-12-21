@@ -41,8 +41,8 @@ pub const THEME: Theme = Theme {
     // The stone colours the screens are drawn in are its own.
     palette: &[],
     architecture: Architecture::European,
-    panorama,
-    page: draw,
+    panorama: &panorama,
+    page: &draw,
 };
 
 /// The mark beside the name: Mont-Saint-Michel in Braille dots, one

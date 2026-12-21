@@ -39,8 +39,8 @@ pub const THEME: Theme = Theme {
     mark: MARK,
     palette: &PALETTE,
     architecture: Architecture::Japanese,
-    panorama,
-    page: draw,
+    panorama: &panorama,
+    page: &draw,
 };
 
 /// The mark beside the name: Tokyo in Braille dots, Tokyo Tower's antenna

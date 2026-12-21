@@ -123,6 +123,12 @@ impl App {
                 }
                 self.view.help_hidden = metrics.help_hidden.unwrap_or(0);
                 needs_draw = false;
+                // A theme of the writer's own that panicked has stopped
+                // drawing; say why.
+                if let Some(trouble) = crate::theme::plugin::trouble() {
+                    self.warn(trouble);
+                    needs_draw = true;
+                }
             }
             if event::poll(self.frame_interval())? {
                 match event::read()? {

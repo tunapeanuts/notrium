@@ -25,7 +25,7 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 - **Daily calendar.** Show any folder as a month calendar. Notes named by date (`2026-06-15.md`) are marked on it, and choosing an empty day creates that day's note.
 - **Local Git backups.** Optionally commit the vault's Markdown to Git a little while after you stop writing. Nothing is ever pushed.
 - **Obsidian import.** Copy a vault, with its attachments and `.obsidian` settings, into a new folder without changing a byte.
-- **Themes.** The main themes are four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh in the blue hour, Venice under thin cloud and Dubrovnik on a summer afternoon. Beyond Europe there are famous places in Japan: Tokyo at midnight, Mount Fuji in spring and cherry blossom at night in Tokyo. The motion is slow and calm, and `--no-motion` turns it off.
+- **Themes.** The main themes are four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh in the blue hour, Venice under thin cloud and Dubrovnik on a summer afternoon. Beyond Europe there are famous places in Japan: Tokyo at midnight, Mount Fuji in spring and cherry blossom at night in Tokyo. The motion is slow and calm, and `--no-motion` turns it off. A theme of your own is one Rust file put beside the config.
 
 ## The editor
 
@@ -66,6 +66,7 @@ Beyond Europe, there are also themes from famous places in Japan.
 
 Press `t` on the Home and Graph screens, or `Ctrl+T` anywhere, to move to the next theme.
 The choice is saved in the vault, and `--theme` sets one for a single session.
+You can add themes of your own as well: see [Your own themes](#your-own-themes).
 
 ## Build a town
 
@@ -199,6 +200,17 @@ If something in the file cannot be used, the status line says what when notrium 
 
 `search` opens the search of every note, as `/` does.
 `find`, which has no key of its own, works like Vim's `/`, with case ignored as in the search: type a word and the cursor goes to it in this note, `n` and `N` go on to the next, and the search lists the notes that contain it.
+
+### Your own themes
+
+A theme of your own is one Rust file in the `themes` folder beside `config.toml` (`~/.config/notrium/themes/`).
+When notrium starts, it builds each file there with your Rust toolchain and loads it, and `t` and `Ctrl+T` come to it after the themes above.
+The first build can take a minute, and needs the network to fetch Ratatui and yozakura-terminal; after that, a file is built again only when it changes.
+The file's name without `.rs` is the theme's name, which `--theme` also takes.
+If a file does not build, the status line says so and names a log of the compiler's errors.
+
+To write one, start from [docs/themes/moonlit-bay.rs](docs/themes/moonlit-bay.rs); [docs/themes.md](docs/themes.md) says what a theme file can contain.
+A theme is a program and runs with notrium's rights, as a Vim plugin does, so add only themes you trust.
 
 ### Obsidian vaults
 

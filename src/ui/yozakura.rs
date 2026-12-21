@@ -43,8 +43,8 @@ pub const THEME: Theme = Theme {
     mark: MARK,
     palette: &PALETTE,
     architecture: Architecture::Japanese,
-    panorama,
-    page: draw,
+    panorama: &panorama,
+    page: &draw,
 };
 
 /// The mark beside the name: the cherry trees at night in Braille dots,
