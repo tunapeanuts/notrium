@@ -338,6 +338,41 @@ fn the_town_renders_as_a_plan_and_close_up_at_every_size() {
     std::fs::remove_dir_all(path).unwrap();
 }
 
+#[test]
+fn the_town_is_named_in_the_architecture_of_its_theme() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
+    let mut app = App::new(Vault::open(root).unwrap(), false);
+    app.view.screen = Screen::Cloister;
+    app.view.in_building = true;
+    let town = app.town_for(3);
+    let building = &town.buildings[0];
+    let style = building.style.unwrap();
+    app.view.selected = building.hub;
+    app.view.anim.prev_selected = building.hub;
+    for theme in [
+        crate::theme::ThemeId::MontSaintMichel,
+        crate::theme::ThemeId::Yozakura,
+    ] {
+        app.view.theme = theme;
+        let architecture = theme.theme().architecture;
+        let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let snapshot = snapshot(&terminal);
+        // The legend names the building, and the details the hub's piece.
+        let kind = format!(
+            "{} · {} notes",
+            architecture.style(style),
+            building.notes.len()
+        );
+        let piece = format!(
+            "{} in",
+            architecture.ornament(crate::graph::Ornament::Portal)
+        );
+        assert!(snapshot.contains(&kind), "{theme:?}\n{snapshot}");
+        assert!(snapshot.contains(&piece), "{theme:?}\n{snapshot}");
+    }
+}
+
 /// The Graph screen's town plan and a building close up, for the demo
 /// vault or the vault at `NOTRIUM_DUMP_VAULT`.
 #[test]

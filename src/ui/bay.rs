@@ -27,7 +27,35 @@ use ratatui::{
     },
 };
 
-use crate::theme::{GOLD, GRANITE, IVORY, NAVE, RUBRIC, SAND, SEA, SHADOW, SLATE, TAWNY, mix};
+use crate::{
+    graph::Architecture,
+    theme::{GOLD, GRANITE, IVORY, NAVE, RUBRIC, SAND, SEA, SHADOW, SLATE, TAWNY, Theme, mix},
+};
+
+/// Everything this theme brings: its name, the mark beside it, the
+/// colours the screens take on, the buildings the Graph raises, the
+/// scene on the Home screen and the faint lines behind the page.
+pub const THEME: Theme = Theme {
+    name: "mont-saint-michel",
+    mark: MARK,
+    // The stone colours the screens are drawn in are its own.
+    palette: &[],
+    architecture: Architecture::European,
+    panorama,
+    page: draw,
+};
+
+/// The mark beside the name: Mont-Saint-Michel in Braille dots, one
+/// character tall so it stands on the header's rule without crossing it:
+/// the spire on the abbey church, the village climbing the gentle slope on
+/// the left, the sheer walls of the Merveille on the right, and the shore
+/// beneath.
+const MARK: [&str; 4] = [
+    "........#...",
+    ".......###..",
+    "....#######.",
+    "############",
+];
 
 /// The Mount is this many times wider than it is tall, spire included. Its
 /// shapes below are given in units of its height: across 0..=WIDE, up 0..=1.

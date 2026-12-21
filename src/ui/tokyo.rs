@@ -26,7 +26,51 @@ use std::{cell::RefCell, f64::consts::PI};
 use ratatui::{Frame, layout::Rect, style::Color};
 
 use super::braille::Braille;
-use crate::theme::{self, GRANITE, NAVE, TAWNY, mix};
+use crate::{
+    graph::Architecture,
+    theme::{self, GRANITE, NAVE, TAWNY, Theme, mix},
+};
+
+/// Everything this theme brings: its name, the mark beside it, the
+/// colours the screens take on, the buildings the Graph raises, the
+/// scene on the Home screen and the faint lines behind the page.
+pub const THEME: Theme = Theme {
+    name: "midnight-tokyo",
+    mark: MARK,
+    palette: &PALETTE,
+    architecture: Architecture::Japanese,
+    panorama,
+    page: draw,
+};
+
+/// The mark beside the name: Tokyo in Braille dots, Tokyo Tower's antenna
+/// and deck on the left, above the office towers of the city around it.
+const MARK: [&str; 4] = [
+    "..#.........",
+    "..#......#..",
+    ".###..##.##.",
+    "############",
+];
+
+/// The stone palette as Tokyo has it at midnight: a dark ground with the
+/// indigo of the night sky in it, the orange of Tokyo Tower's lights for
+/// the accents, lamplight for gold, cold office light for the blues and
+/// the red of the lights on the roofs, a little toward pink.
+const PALETTE: [(Color, Color); 13] = [
+    (theme::SHADOW, Color::Rgb(10, 11, 20)),
+    (theme::NAVE, Color::Rgb(14, 16, 28)),
+    (theme::APSE, Color::Rgb(27, 29, 48)),
+    (theme::MORTAR, Color::Rgb(64, 66, 98)),
+    (theme::GRANITE, Color::Rgb(156, 154, 174)),
+    (theme::IVORY, Color::Rgb(236, 232, 242)),
+    (theme::TAWNY, Color::Rgb(240, 144, 78)),
+    (theme::GOLD, Color::Rgb(248, 198, 112)),
+    (theme::SLATE, Color::Rgb(122, 150, 226)),
+    (theme::SEA, Color::Rgb(98, 192, 206)),
+    (theme::SAND, Color::Rgb(222, 192, 162)),
+    (theme::RUST, Color::Rgb(214, 72, 88)),
+    (theme::RUBRIC, Color::Rgb(236, 110, 134)),
+];
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::Rgb(r, g, b)
