@@ -4,6 +4,31 @@ use ratatui::{Terminal, backend::TestBackend};
 use std::path::PathBuf;
 
 #[test]
+fn header_shows_the_absolute_vault_path() {
+    let root = std::env::temp_dir()
+        .join(format!("notrium-header-{}", std::process::id()))
+        .join("日本語のノート");
+    let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
+    let path = app.vault.root.to_string_lossy().into_owned();
+    let compact = ((path.width() + 4) as u16).max(MIN_WIDTH);
+    for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
+        app.view.screen = screen;
+        for (width, row) in [(compact + 50, 0), (compact, 1)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
+            terminal.draw(|frame| draw(frame, &app)).unwrap();
+            let painted = snapshot(&terminal);
+            assert!(
+                painted.lines().nth(row).unwrap().contains(&path),
+                "{painted}"
+            );
+            assert!(painted.lines().next().unwrap().contains("Graph"));
+        }
+    }
+    assert_eq!(truncate_path("/notes/日本語", 7), "…日本語");
+    std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn theme_switch_changes_palette_and_backdrop() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), false);
@@ -380,7 +405,7 @@ fn scriptorium_holds_together_at_every_width() {
                 terminal.draw(|frame| draw(frame, &app)).unwrap();
                 let snapshot = snapshot(&terminal);
                 // The page's name is set into the cornice above it.
-                let header = header_height(Rect::new(0, 0, width, height));
+                let header = header_height(Rect::new(0, 0, width, height), &app);
                 let body = height - header - 1;
                 let cornice = snapshot
                     .lines()
