@@ -125,6 +125,7 @@ notrium ~/notes --no-motion       # no animation
 
 notrium has three screens, Home, Editor and Graph, shown as tabs along the top.
 `?` shows the keys for the screen you are on.
+On Home, `f` opens a full-screen view of the landscape with the theme's ambient motion. Press `f` or `Esc` to return, or `t` to switch themes while viewing.
 
 | Where | Keys |
 | --- | --- |

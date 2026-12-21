@@ -76,6 +76,8 @@ pub(crate) struct ViewState {
     pub home_on_folders: bool,
     pub calendar_date: Date,
     pub screen: Screen,
+    /// Show the Home panorama across the entire terminal without its panes.
+    pub scenery: bool,
     pub overlay: Option<Overlay>,
     pub preview: bool,
     pub theme: ThemeId,
@@ -113,6 +115,7 @@ impl ViewState {
             home_on_folders: false,
             calendar_date: calendar::today(),
             screen: Screen::Vestibule,
+            scenery: false,
             overlay: None,
             preview: false,
             theme,

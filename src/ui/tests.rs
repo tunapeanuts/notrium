@@ -72,6 +72,46 @@ fn every_theme_draws_at_every_size() {
     }
 }
 
+#[test]
+fn scenery_fills_the_terminal_in_every_theme() {
+    let root = std::env::temp_dir().join(format!("notrium-scenery-ui-{}", std::process::id()));
+    let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
+    app.vault.create_note("Hidden note").unwrap();
+    app.view.scenery = true;
+    for theme in ThemeId::ALL {
+        app.view.theme = theme;
+        for (width, height) in [(24, 8), (43, 14), (100, 30), (200, 50)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| draw(frame, &app)).unwrap();
+            let painted = terminal.backend().buffer().clone();
+            assert!(
+                painted
+                    .content()
+                    .iter()
+                    .all(|cell| { cell.symbol().chars().all(|ch| !ch.is_ascii_alphanumeric()) })
+            );
+            assert_ne!(painted[(0, 0)].bg, painted[(0, height - 1)].bg);
+            // The entire frame is the theme's panorama, with no lists,
+            // navigation, or status line drawn over it.
+            terminal
+                .draw(|frame| {
+                    let area = frame.area();
+                    frame
+                        .render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
+                    home::draw_panorama(frame, area, area.height / 2, &app);
+                    theme.colorize(frame.buffer_mut(), area);
+                })
+                .unwrap();
+            assert_eq!(painted, *terminal.backend().buffer());
+        }
+    }
+    app.view.scenery = false;
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|frame| draw(frame, &app)).unwrap();
+    assert!(snapshot(&terminal).contains("Hidden note"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn snapshot(terminal: &Terminal<TestBackend>) -> String {
     let buffer = terminal.backend().buffer();
     let area = buffer.area;
