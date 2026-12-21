@@ -4,28 +4,56 @@ use ratatui::{Terminal, backend::TestBackend};
 use std::path::PathBuf;
 
 #[test]
-fn header_shows_the_absolute_vault_path() {
-    let root = std::env::temp_dir()
-        .join(format!("notrium-header-{}", std::process::id()))
-        .join("日本語のノート");
+fn header_shows_the_vault_relative_path_of_the_note_being_edited() {
+    let directory = std::env::temp_dir().join(format!("notrium-header-{}", std::process::id()));
+    let root = directory.join("Picture");
     let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
-    let path = app.vault.root.to_string_lossy().into_owned();
-    let compact = ((path.width() + 4) as u16).max(MIN_WIDTH);
-    for screen in [Screen::Vestibule, Screen::Scriptorium, Screen::Cloister] {
-        app.view.screen = screen;
-        for (width, row) in [(compact + 50, 0), (compact, 1)] {
+    // The vault name is shown even if the Editor has no note yet.
+    app.view.screen = Screen::Scriptorium;
+    assert_eq!(header_path(&app), PathBuf::from("Picture"));
+
+    let first = app.vault.create_note("picturelist").unwrap();
+    let nested = PathBuf::from("日本語のノート");
+    std::fs::create_dir_all(root.join(&nested)).unwrap();
+    let second = app
+        .vault
+        .create_note_in(nested.to_str().unwrap(), "写真一覧")
+        .unwrap();
+
+    let check = |app: &App, path: &Path| {
+        for (width, row) in [(120, 0), (MIN_WIDTH, 1)] {
             let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
-            terminal.draw(|frame| draw(frame, &app)).unwrap();
+            terminal.draw(|frame| draw(frame, app)).unwrap();
             let painted = snapshot(&terminal);
-            assert!(
-                painted.lines().nth(row).unwrap().contains(&path),
-                "{painted}"
-            );
+            let header = painted.lines().nth(row).unwrap();
+            let (_, displayed) = header.split_once("▣ ").expect("vault path in header");
+            assert_eq!(displayed.trim_end(), path.to_str().unwrap(), "{painted}");
             assert!(painted.lines().next().unwrap().contains("Graph"));
         }
-    }
-    assert_eq!(truncate_path("/notes/日本語", 7), "…日本語");
-    std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    };
+    app.view.screen = Screen::Vestibule;
+    check(&app, Path::new("Picture"));
+    app.open_note(first).unwrap();
+    check(&app, &Path::new("Picture").join("picturelist.md"));
+    app.open_note(second).unwrap();
+    // The editor's note remains the source of the path even if the Graph
+    // has selected another note.
+    app.view.selected = first;
+    check(&app, &Path::new("Picture").join(nested).join("写真一覧.md"));
+    app.view.screen = Screen::Cloister;
+    check(&app, Path::new("Picture"));
+
+    let long = Path::new("Picture")
+        .join("A very long folder name")
+        .join("picturelist.md");
+    let shortened = truncate_path(&long.to_string_lossy(), 24);
+    assert_eq!(
+        shortened,
+        format!("Picture{MAIN_SEPARATOR}…{MAIN_SEPARATOR}picturelist.md")
+    );
+    assert!(shortened.width() <= 24);
+    assert_eq!(truncate_path("日本語", 3), "日…");
+    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]

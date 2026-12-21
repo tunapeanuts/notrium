@@ -22,7 +22,7 @@ pub(crate) mod write;
 mod yozakura;
 
 use std::{
-    path::Path,
+    path::{MAIN_SEPARATOR, Path, PathBuf},
     rc::Rc,
     time::{Instant, SystemTime},
 };
@@ -267,11 +267,23 @@ fn header_widths(theme: ThemeId) -> (u16, u16) {
     (brand, tabs)
 }
 
-/// Give the vault path its own row when it will not fit beside the tabs.
+/// The vault's name followed by the path of the note being edited.
+fn header_path(app: &App) -> PathBuf {
+    let root = &app.vault.root;
+    let mut path = root.file_name().map_or_else(|| root.clone(), PathBuf::from);
+    if app.view.screen == Screen::Scriptorium
+        && let Some(note) = app.vault.notes.get(app.view.writing)
+    {
+        path.push(&note.path);
+    }
+    path
+}
+
+/// Give the path its own row when it will not fit beside the tabs.
 fn header_height(area: Rect, app: &App) -> u16 {
     let (brand, tabs) = header_widths(app.view.theme);
     let available = usize::from(area.width.saturating_sub(brand + tabs));
-    let path_width = app.vault.root.to_string_lossy().width() + 4;
+    let path_width = header_path(app).to_string_lossy().width() + 4;
     if path_width <= available { 2 } else { 3 }
 }
 
@@ -296,7 +308,7 @@ fn screen_index(screen: Screen) -> usize {
     }
 }
 
-/// Brand, tabs with a sliding underline, and the absolute vault path.
+/// Brand, tabs with a sliding underline, and the vault-relative path.
 fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     let [top, path_row, rule] = area.layout(&Layout::vertical([
         Constraint::Length(1),
@@ -320,11 +332,14 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     } else {
         remaining
     };
-    let path = app.vault.root.to_string_lossy();
+    let path = header_path(app);
     let place = Line::from(vec![
         Span::styled("▣ ", Style::new().fg(MORTAR)),
         Span::styled(
-            truncate_path(&path, usize::from(place_area.width).saturating_sub(4)),
+            truncate_path(
+                &path.to_string_lossy(),
+                usize::from(place_area.width).saturating_sub(4),
+            ),
             Style::new().fg(GRANITE),
         ),
         Span::raw(" "),
@@ -662,24 +677,28 @@ pub fn truncate(value: &str, max: usize) -> String {
     out
 }
 
-/// Keep the last folders visible if the absolute path exceeds the terminal.
+/// Keep the vault name and the end of the note path visible when possible.
 fn truncate_path(value: &str, max: usize) -> String {
     if value.width() <= max {
         return value.to_string();
     }
-    if max == 0 {
-        return String::new();
+    let Some((root, relative)) = value.split_once(MAIN_SEPARATOR) else {
+        return truncate(value, max);
+    };
+    let available = max.saturating_sub(root.width() + 1);
+    if available < 2 {
+        return truncate(value, max);
     }
-    let mut start = value.len();
+    let mut start = relative.len();
     let mut width = 1;
-    for (index, ch) in value.char_indices().rev() {
+    for (index, ch) in relative.char_indices().rev() {
         width += display_width(ch);
-        if width > max {
+        if width > available {
             break;
         }
         start = index;
     }
-    format!("…{}", &value[start..])
+    format!("{root}{MAIN_SEPARATOR}…{}", &relative[start..])
 }
 
 pub fn relative_time(when: Option<SystemTime>) -> String {
