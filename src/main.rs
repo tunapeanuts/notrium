@@ -22,7 +22,7 @@ use std::{env, io, path::PathBuf, process::ExitCode};
 use theme::ThemeId;
 use vault::Vault;
 
-const USAGE: &str = "Usage: notrium VAULT_DIR [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
+const USAGE: &str = "Usage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
 
 fn main() -> ExitCode {
     match run() {
@@ -62,7 +62,7 @@ fn run() -> io::Result<()> {
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             println!(
-                "notrium {}\n\n{USAGE}\n\nOpen a local folder of Markdown notes; it is created if missing. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes.",
+                "notrium {}\n\n{USAGE}\n\nOpen a local folder of Markdown notes; it is created if missing. Set default_vault in config.toml to omit VAULT_DIR. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes.",
                 env!("CARGO_PKG_VERSION")
             );
             return Ok(());
@@ -97,14 +97,22 @@ fn run() -> io::Result<()> {
             ));
         }
     }
-    let vault_path = vault_path.ok_or_else(|| {
+    let config::Preferences {
+        default_vault,
+        keys,
+        warnings,
+    } = config::load();
+    let vault_path = vault_path.or(default_vault).ok_or_else(|| {
+        let config_path = config::path()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "config.toml".into());
+        let warning = warnings.first().map(|message| format!("{message}\n\n")).unwrap_or_default();
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("Pass the folder of your notes, e.g. notrium ~/notes\n\n{USAGE}"),
+            format!("{warning}Pass the folder of your notes, e.g. notrium ~/notes, or set default_vault in {config_path}\n\n{USAGE}"),
         )
     })?;
     let vault = Vault::open(vault_path)?;
-    let (keys, warnings) = config::load();
     let mut app = App::new(vault, motion);
     app.keys = keys;
     if let Some(first) = warnings.first() {

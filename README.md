@@ -139,10 +139,22 @@ notrium has three screens, Home, Editor and Graph, shown as tabs along the top.
 On Home and Graph, `1`, `2` and `3` switch tabs, and `2` returns to the note you were writing with the cursor where you left it.
 Copying uses `clip.exe` on WSL, `pbcopy` on macOS and `wl-copy`, `xclip` or `xsel` on Linux, and is also sent to the terminal as an OSC 52 sequence.
 
+### Default vault
+
+On first launch, notrium creates `~/.config/notrium/config.toml` if it is missing.
+It uses `$XDG_CONFIG_HOME/notrium/config.toml` if that variable is set, and `%APPDATA%\notrium\config.toml` on Windows.
+To open a vault with just `notrium`, set `default_vault` at the top of this file, before any key tables:
+
+```toml
+default_vault = "~/notes"
+```
+
+Absolute paths and paths starting with `~/` are supported. Relative paths are resolved from the directory containing `config.toml`.
+Passing a vault directory on the command line overrides this setting for that session.
+
 ### Your own keys
 
-The editor's keys can be changed in `~/.config/notrium/config.toml`, the same file for every vault.
-It is read from `$XDG_CONFIG_HOME/notrium/config.toml` if that variable is set, and from `%APPDATA%\notrium\config.toml` on Windows.
+The editor's keys can also be changed in this config file, which is shared by every vault.
 Each table binds keys to actions, and a key you do not mention keeps its standard action.
 
 ```toml
