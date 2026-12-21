@@ -341,6 +341,39 @@ fn perf_smoke_thousand_notes() {
 }
 
 #[test]
+fn a_search_opens_the_note_where_the_word_is() {
+    let path = vault_of(&["Alpha", "Beta"]);
+    let mut body: Vec<String> = (1..=40).map(|n| format!("line {n}")).collect();
+    body[29] = "the Needle is here".into();
+    fs::write(path.join("Alpha.md"), body.join("\n")).unwrap();
+    fs::write(path.join("Beta.md"), "nothing to find\n").unwrap();
+    let mut app = App::new(Vault::open(path.clone()).unwrap(), false);
+    let search = |app: &mut App, query: &str| {
+        app.handle_key(key(KeyCode::Char('/'))).unwrap();
+        for ch in query.chars() {
+            app.handle_key(key(KeyCode::Char(ch))).unwrap();
+        }
+        app.handle_key(key(KeyCode::Enter)).unwrap();
+    };
+    search(&mut app, "needle");
+    assert_eq!(app.view.screen, Screen::Scriptorium);
+    assert_eq!((app.editor.row, app.editor.col), (29, 4));
+    // The line stands a third of the way down a page of twelve rows.
+    assert_eq!(app.editor.scroll, 25);
+    // `n` goes on with the same word; there is only the one.
+    app.handle_key(key(KeyCode::Char('n'))).unwrap();
+    assert_eq!((app.editor.row, app.editor.col), (29, 4));
+    // A note found by its title alone opens at the top.
+    search(&mut app, "Beta");
+    assert_eq!(app.vault.notes[app.view.writing].title, "Beta");
+    assert_eq!(
+        (app.editor.row, app.editor.col, app.editor.scroll),
+        (0, 0, 0)
+    );
+    fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
 fn the_page_scrolls_by_the_rows_long_lines_wrap_onto() {
     let path = env::temp_dir().join(format!("notrium-wrap-test-{}", std::process::id()));
     let mut app = App::new(Vault::open(path.clone()).unwrap(), false);

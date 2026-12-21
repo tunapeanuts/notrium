@@ -132,6 +132,30 @@ fn line_commands_and_search() {
     );
 }
 
+#[test]
+fn find_goes_to_the_first_match_whatever_its_case() {
+    let mut editor = Editor::new("# Notes\n\nÉtude de Rust\n本文の rust と RUST");
+    assert!(editor.find("rust"));
+    assert_eq!((editor.row, editor.col), (2, 9));
+    editor.handle_key(key('n'));
+    assert_eq!((editor.row, editor.col), (3, 4));
+    editor.handle_key(key('n'));
+    assert_eq!((editor.row, editor.col), (3, 11));
+    editor.handle_key(key('N'));
+    assert_eq!((editor.row, editor.col), (3, 4));
+    assert!(editor.find("étude"));
+    assert_eq!((editor.row, editor.col), (2, 0));
+    // A match at the very start is found, not skipped for the next one.
+    assert!(editor.find("# notes"));
+    assert_eq!((editor.row, editor.col), (0, 0));
+    assert!(!editor.find("python"));
+    assert_eq!((editor.row, editor.col), (0, 0));
+    // A letter that lowers to two chars keeps the columns after it right.
+    let mut editor = Editor::new("İstanbul rust");
+    assert!(editor.find("RUST"));
+    assert_eq!((editor.row, editor.col), (0, 9));
+}
+
 /// An editor on `body` in Insert mode, the cursor at the end of `row`.
 fn typing(body: &str, row: usize) -> Editor {
     let mut editor = Editor::new(body);

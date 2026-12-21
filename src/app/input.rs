@@ -574,7 +574,7 @@ impl App {
                     KeyCode::Esc => return Ok(()),
                     KeyCode::Enter => {
                         if let Some(index) = results.get(selected).copied() {
-                            self.open_note(index)?;
+                            self.open_found(index, &query)?;
                         }
                         return Ok(());
                     }
@@ -690,6 +690,30 @@ impl App {
         self.clear_editor_caches();
         self.view.screen = Screen::Scriptorium;
         self.set_status(format!("Opened {}", self.vault.notes[index].path.display()));
+        Ok(())
+    }
+
+    /// Opens a note the search found, with the cursor where its text first
+    /// holds `query` and that line a third of the way down the page, or at
+    /// the top if only its title matched.
+    fn open_found(&mut self, index: usize, query: &str) -> io::Result<()> {
+        self.open_note(index)?;
+        if index >= self.vault.notes.len() || !self.editor.find(query.trim()) {
+            return Ok(());
+        }
+        let width = self.view.view_width;
+        let mut room = self.view.view_rows / 3;
+        let mut top = self.editor.row;
+        while top > 0 {
+            let rows = self.source_rows(top - 1, width).starts.len();
+            if rows > room {
+                break;
+            }
+            room -= rows;
+            top -= 1;
+        }
+        self.editor.scroll = top;
+        self.keep_cursor_visible();
         Ok(())
     }
 

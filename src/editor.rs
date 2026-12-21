@@ -595,16 +595,56 @@ impl Editor {
         self.visual_anchor = None;
     }
 
+    /// Puts the cursor where `query` first appears, case ignored, and keeps
+    /// the query for `n` and `N`. Says whether the note holds it at all.
+    pub fn find(&mut self, query: &str) -> bool {
+        if query.is_empty() {
+            return false;
+        }
+        self.search_query = query.to_owned();
+        match self.matches().first() {
+            Some(&(row, col)) => {
+                self.row = row;
+                self.col = col;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Where the search query begins, as (row, char column), in the order
+    /// the text runs. Case is ignored, as the search of every note ignores it.
+    fn matches(&self) -> Vec<(usize, usize)> {
+        let needle: String = self
+            .search_query
+            .chars()
+            .flat_map(char::to_lowercase)
+            .collect();
+        let mut matches = Vec::new();
+        let mut lower = String::new();
+        // The char of the line each byte of `lower` was lowered from.
+        let mut owner = Vec::new();
+        for (row, line) in self.lines.iter().enumerate() {
+            lower.clear();
+            owner.clear();
+            for (col, c) in line.chars().enumerate() {
+                lower.extend(c.to_lowercase());
+                owner.resize(lower.len(), col);
+            }
+            matches.extend(
+                lower
+                    .match_indices(&needle)
+                    .map(|(byte, _)| (row, owner[byte])),
+            );
+        }
+        matches
+    }
+
     fn search_next(&mut self, backwards: bool) {
         if self.search_query.is_empty() {
             return;
         }
-        let mut matches = Vec::new();
-        for (row, line) in self.lines.iter().enumerate() {
-            for (byte, _) in line.match_indices(&self.search_query) {
-                matches.push((row, line[..byte].chars().count()));
-            }
-        }
+        let matches = self.matches();
         let current = (self.row, self.col);
         let found = if backwards {
             matches
