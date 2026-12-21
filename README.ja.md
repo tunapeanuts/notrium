@@ -162,11 +162,22 @@ Home と Graph では `1`、`2`、`3` でタブを切り替えられます。
 `2` を押すと、書いていたメモにカーソルの位置もそのままで戻ります。
 コピーには、WSL では `clip.exe`、macOS では `pbcopy`、Linux では `wl-copy`、`xclip`、`xsel` のいずれかを使い、あわせて端末にも OSC 52 で送ります。
 
+### デフォルトの Vault
+
+初回起動時に `~/.config/notrium/config.toml` がなければ作成されます。
+環境変数 `XDG_CONFIG_HOME` があれば `$XDG_CONFIG_HOME/notrium/config.toml` を、Windows では `%APPDATA%\notrium\config.toml` を使います。
+`notrium` だけで Vault を開くには、ファイルの先頭（キー設定の表より前）に `default_vault` を設定します。
+
+```toml
+default_vault = "~/notes"
+```
+
+絶対パスと `~/` から始まるパスを指定できます。相対パスは `config.toml` が置かれているディレクトリを基準に解決されます。
+起動時に Vault のパスを引数で指定すると、その起動では引数が優先されます。
+
 ### キーを変える
 
-Editor のキーは `~/.config/notrium/config.toml` で変えられます。
-このファイルは、どの Vault を開いても共通です。
-環境変数 `XDG_CONFIG_HOME` があれば `$XDG_CONFIG_HOME/notrium/config.toml` を、Windows では `%APPDATA%\notrium\config.toml` を読みます。
+Editor のキーも同じ設定ファイルで変えられます。このファイルは、どの Vault を開いても共通です。
 表ごとにキーと動作を対応させて書きます。
 書かなかったキーは、標準の動作のままです。
 
