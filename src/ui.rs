@@ -22,7 +22,7 @@ pub(crate) mod write;
 mod yozakura;
 
 use std::{
-    path::Path,
+    path::{MAIN_SEPARATOR, Path, PathBuf},
     rc::Rc,
     time::{Instant, SystemTime},
 };
@@ -82,13 +82,18 @@ pub fn draw(frame: &mut Frame, app: &App) {
 pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
     let area = frame.area();
     frame.render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
+    if app.view.scenery && area.width >= 24 && area.height >= 6 {
+        home::draw_panorama(frame, area, area.height / 2, app);
+        app.view.theme.colorize(frame.buffer_mut(), area);
+        return ViewMetrics::default();
+    }
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         draw_small(frame, area, app.view.theme);
         app.view.theme.colorize(frame.buffer_mut(), area);
         return ViewMetrics::default();
     }
     let [header, body, status] = area.layout(&Layout::vertical([
-        Constraint::Length(header_height(area)),
+        Constraint::Length(header_height(area, app)),
         Constraint::Min(4),
         Constraint::Length(1),
     ]));
@@ -261,9 +266,30 @@ fn brand_line(theme: ThemeId) -> Line<'static> {
     Line::from(spans)
 }
 
-/// One row for the wordmark and tabs, one for the rule.
-fn header_height(_area: Rect) -> u16 {
-    2
+fn header_widths(theme: ThemeId) -> (u16, u16) {
+    let brand = brand_line(theme).width() as u16 + 3;
+    let tabs = TABS.iter().map(|title| title.width() as u16 + 3).sum();
+    (brand, tabs)
+}
+
+/// The vault's name followed by the path of the note being edited.
+fn header_path(app: &App) -> PathBuf {
+    let root = &app.vault.root;
+    let mut path = root.file_name().map_or_else(|| root.clone(), PathBuf::from);
+    if app.view.screen == Screen::Scriptorium
+        && let Some(note) = app.vault.notes.get(app.view.writing)
+    {
+        path.push(&note.path);
+    }
+    path
+}
+
+/// Give the path its own row when it will not fit beside the tabs.
+fn header_height(area: Rect, app: &App) -> u16 {
+    let (brand, tabs) = header_widths(app.view.theme);
+    let available = usize::from(area.width.saturating_sub(brand + tabs));
+    let path_width = header_path(app).to_string_lossy().width() + 4;
+    if path_width <= available { 2 } else { 3 }
 }
 
 fn draw_small(frame: &mut Frame, area: Rect, theme: ThemeId) {
@@ -287,46 +313,43 @@ fn screen_index(screen: Screen) -> usize {
     }
 }
 
-/// Brand, tabs with a sliding underline, and the vault name.
+/// Brand, tabs with a sliding underline, and the vault-relative path.
 fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
-    let [top, rule] = area.layout(&Layout::vertical([
-        Constraint::Fill(1),
+    let [top, path_row, rule] = area.layout(&Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
         Constraint::Length(1),
     ]));
     let brand = brand_line(app.view.theme);
-    let brand_width = brand.width() as u16 + 3;
+    let (brand_width, tabs_width) = header_widths(app.view.theme);
     frame.render_widget(
         brand,
         Rect::new(top.x + 1, top.y, brand_width.saturating_sub(2), 1),
     );
 
-    let vault_name = app
-        .vault
-        .root
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| app.vault.root.to_string_lossy().into_owned());
-    let place = Line::from(vec![
-        Span::styled("▣ ", Style::new().fg(MORTAR)),
-        Span::styled(vault_name, Style::new().fg(GRANITE)),
-        Span::raw(" "),
-    ]);
-    let titles = TABS;
-    let tabs_width = titles
-        .iter()
-        .map(|title| title.width() as u16 + 3)
-        .sum::<u16>();
-    let place_width = if (place.width() as u16) + brand_width + tabs_width <= top.width {
-        place.width() as u16
-    } else {
-        0
-    };
-    let [_, tabs_area, _, place_area] = top.layout(&Layout::horizontal([
+    let [_, tabs_area, remaining] = top.layout(&Layout::horizontal([
         Constraint::Length(brand_width),
         Constraint::Length(tabs_width),
         Constraint::Min(0),
-        Constraint::Length(place_width),
     ]));
+    let place_area = if path_row.height > 0 {
+        path_row
+    } else {
+        remaining
+    };
+    let path = header_path(app);
+    let place = Line::from(vec![
+        Span::styled("▣ ", Style::new().fg(MORTAR)),
+        Span::styled(
+            truncate_path(
+                &path.to_string_lossy(),
+                usize::from(place_area.width).saturating_sub(4),
+            ),
+            Style::new().fg(GRANITE),
+        ),
+        Span::raw(" "),
+    ]);
+    let titles = TABS;
     let selected = screen_index(app.view.screen);
     frame.render_widget(
         Tabs::new(titles.iter().map(|title| Line::from(*title)))
@@ -472,8 +495,14 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
             .map(|(key, what)| (key.as_str(), *what))
             .collect();
         let hints: &[(&str, &str)] = match (app.view.screen, area.width < 70) {
-            (Screen::Vestibule, true) => &[("n", "new"), ("Tab", "folders"), ("?", "help")],
+            (Screen::Vestibule, true) => &[
+                ("f", "scenery"),
+                ("n", "new"),
+                ("Tab", "folders"),
+                ("?", "help"),
+            ],
             (Screen::Vestibule, false) => &[
+                ("f", "scenery"),
                 ("n", "new"),
                 ("/", "search"),
                 ("j/k", "choose"),
@@ -657,6 +686,30 @@ pub fn truncate(value: &str, max: usize) -> String {
     }
     out.push('…');
     out
+}
+
+/// Keep the vault name and the end of the note path visible when possible.
+fn truncate_path(value: &str, max: usize) -> String {
+    if value.width() <= max {
+        return value.to_string();
+    }
+    let Some((root, relative)) = value.split_once(MAIN_SEPARATOR) else {
+        return truncate(value, max);
+    };
+    let available = max.saturating_sub(root.width() + 1);
+    if available < 2 {
+        return truncate(value, max);
+    }
+    let mut start = relative.len();
+    let mut width = 1;
+    for (index, ch) in relative.char_indices().rev() {
+        width += display_width(ch);
+        if width > available {
+            break;
+        }
+        start = index;
+    }
+    format!("{root}{MAIN_SEPARATOR}…{}", &relative[start..])
 }
 
 pub fn relative_time(when: Option<SystemTime>) -> String {

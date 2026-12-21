@@ -4,6 +4,59 @@ use ratatui::{Terminal, backend::TestBackend};
 use std::path::PathBuf;
 
 #[test]
+fn header_shows_the_vault_relative_path_of_the_note_being_edited() {
+    let directory = std::env::temp_dir().join(format!("notrium-header-{}", std::process::id()));
+    let root = directory.join("Picture");
+    let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
+    // The vault name is shown even if the Editor has no note yet.
+    app.view.screen = Screen::Scriptorium;
+    assert_eq!(header_path(&app), PathBuf::from("Picture"));
+
+    let first = app.vault.create_note("picturelist").unwrap();
+    let nested = PathBuf::from("日本語のノート");
+    std::fs::create_dir_all(root.join(&nested)).unwrap();
+    let second = app
+        .vault
+        .create_note_in(nested.to_str().unwrap(), "写真一覧")
+        .unwrap();
+
+    let check = |app: &App, path: &Path| {
+        for (width, row) in [(120, 0), (MIN_WIDTH, 1)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 24)).unwrap();
+            terminal.draw(|frame| draw(frame, app)).unwrap();
+            let painted = snapshot(&terminal);
+            let header = painted.lines().nth(row).unwrap();
+            let (_, displayed) = header.split_once("▣ ").expect("vault path in header");
+            assert_eq!(displayed.trim_end(), path.to_str().unwrap(), "{painted}");
+            assert!(painted.lines().next().unwrap().contains("Graph"));
+        }
+    };
+    app.view.screen = Screen::Vestibule;
+    check(&app, Path::new("Picture"));
+    app.open_note(first).unwrap();
+    check(&app, &Path::new("Picture").join("picturelist.md"));
+    app.open_note(second).unwrap();
+    // The editor's note remains the source of the path even if the Graph
+    // has selected another note.
+    app.view.selected = first;
+    check(&app, &Path::new("Picture").join(nested).join("写真一覧.md"));
+    app.view.screen = Screen::Cloister;
+    check(&app, Path::new("Picture"));
+
+    let long = Path::new("Picture")
+        .join("A very long folder name")
+        .join("picturelist.md");
+    let shortened = truncate_path(&long.to_string_lossy(), 24);
+    assert_eq!(
+        shortened,
+        format!("Picture{MAIN_SEPARATOR}…{MAIN_SEPARATOR}picturelist.md")
+    );
+    assert!(shortened.width() <= 24);
+    assert_eq!(truncate_path("日本語", 3), "日…");
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn theme_switch_changes_palette_and_backdrop() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), false);
@@ -70,6 +123,46 @@ fn every_theme_draws_at_every_size() {
             app.view.preview = false;
         }
     }
+}
+
+#[test]
+fn scenery_fills_the_terminal_in_every_theme() {
+    let root = std::env::temp_dir().join(format!("notrium-scenery-ui-{}", std::process::id()));
+    let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
+    app.vault.create_note("Hidden note").unwrap();
+    app.view.scenery = true;
+    for theme in ThemeId::ALL {
+        app.view.theme = theme;
+        for (width, height) in [(24, 8), (43, 14), (100, 30), (200, 50)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| draw(frame, &app)).unwrap();
+            let painted = terminal.backend().buffer().clone();
+            assert!(
+                painted
+                    .content()
+                    .iter()
+                    .all(|cell| { cell.symbol().chars().all(|ch| !ch.is_ascii_alphanumeric()) })
+            );
+            assert_ne!(painted[(0, 0)].bg, painted[(0, height - 1)].bg);
+            // The entire frame is the theme's panorama, with no lists,
+            // navigation, or status line drawn over it.
+            terminal
+                .draw(|frame| {
+                    let area = frame.area();
+                    frame
+                        .render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
+                    home::draw_panorama(frame, area, area.height / 2, &app);
+                    theme.colorize(frame.buffer_mut(), area);
+                })
+                .unwrap();
+            assert_eq!(painted, *terminal.backend().buffer());
+        }
+    }
+    app.view.scenery = false;
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal.draw(|frame| draw(frame, &app)).unwrap();
+    assert!(snapshot(&terminal).contains("Hidden note"));
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 fn snapshot(terminal: &Terminal<TestBackend>) -> String {
@@ -380,7 +473,7 @@ fn scriptorium_holds_together_at_every_width() {
                 terminal.draw(|frame| draw(frame, &app)).unwrap();
                 let snapshot = snapshot(&terminal);
                 // The page's name is set into the cornice above it.
-                let header = header_height(Rect::new(0, 0, width, height));
+                let header = header_height(Rect::new(0, 0, width, height), &app);
                 let body = height - header - 1;
                 let cornice = snapshot
                     .lines()

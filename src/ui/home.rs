@@ -55,15 +55,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     let panels = if scenic {
         let free = area.height - height;
         let horizon = free * 11 / 20;
-        match app.view.theme {
-            ThemeId::MontSaintMichel => bay::panorama(frame, area, horizon, app.view.anim.clock),
-            ThemeId::Edinburgh => edinburgh::panorama(frame, area, horizon, app.view.anim.clock),
-            ThemeId::Venice => venice::panorama(frame, area, horizon, app.view.anim.clock),
-            ThemeId::Dubrovnik => dubrovnik::panorama(frame, area, horizon, app.view.anim.clock),
-            ThemeId::MidnightTokyo => tokyo::panorama(frame, area, horizon, app.view.anim.clock),
-            ThemeId::MountFuji => fuji::panorama(frame, area, horizon, app.view.anim.clock),
-            ThemeId::Yozakura => yozakura::panorama(frame, area, horizon, app.view.anim.clock),
-        }
+        draw_panorama(frame, area, horizon, app);
         Rect::new(
             area.x + (area.width - width) / 2,
             area.y + horizon + free * 6 / 20,
@@ -88,6 +80,19 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     } else {
         frame.render_widget(Clear, panels);
         draw_content(frame, panels, app, &folders);
+    }
+}
+
+pub(super) fn draw_panorama(frame: &mut Frame, area: Rect, horizon: u16, app: &App) {
+    let clock = app.view.anim.clock;
+    match app.view.theme {
+        ThemeId::MontSaintMichel => bay::panorama(frame, area, horizon, clock),
+        ThemeId::Edinburgh => edinburgh::panorama(frame, area, horizon, clock),
+        ThemeId::Venice => venice::panorama(frame, area, horizon, clock),
+        ThemeId::Dubrovnik => dubrovnik::panorama(frame, area, horizon, clock),
+        ThemeId::MidnightTokyo => tokyo::panorama(frame, area, horizon, clock),
+        ThemeId::MountFuji => fuji::panorama(frame, area, horizon, clock),
+        ThemeId::Yozakura => yozakura::panorama(frame, area, horizon, clock),
     }
 }
 

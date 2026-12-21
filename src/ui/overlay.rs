@@ -386,6 +386,10 @@ fn help_rows(app: &App) -> Vec<(&'static str, String, &'static str)> {
                 ("g  1 2 3", "graph · switch screens"),
                 ("2", "back to the note being written"),
                 ("t  ^T", "switch theme (Ctrl+T works everywhere)"),
+                (
+                    "f",
+                    "full-screen scenery · f or Esc to return · t for theme",
+                ),
             ]),
         ),
         (
