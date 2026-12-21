@@ -32,7 +32,7 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, BorderType, Paragraph, Tabs},
+    widgets::{Block, BorderType, Clear, Paragraph, Tabs},
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -81,9 +81,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
 pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
     let area = frame.area();
-    frame.render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
+    let background = Style::new().bg(SHADOW).fg(IVORY);
+    frame.render_widget(Block::new().style(background), area);
     if app.view.scenery && area.width >= 24 && area.height >= 6 {
-        home::draw_panorama(frame, area, area.height / 2, app);
+        home::draw_panorama(frame, app);
         app.view.theme.colorize(frame.buffer_mut(), area);
         return ViewMetrics::default();
     }
@@ -97,6 +98,15 @@ pub(crate) fn draw_with_metrics(frame: &mut Frame, app: &App) -> ViewMetrics {
         Constraint::Min(4),
         Constraint::Length(1),
     ]));
+    if app.view.screen == Screen::Vestibule {
+        // Home uses the very same full-terminal panorama as scenery mode.
+        // Its navigation and status bar sit on top of that view.
+        home::draw_panorama(frame, app);
+        for bar in [header, status] {
+            frame.render_widget(Clear, bar);
+            frame.render_widget(Block::new().style(background), bar);
+        }
+    }
     let scene = Scene::new(app);
     draw_header(frame, header, app);
     let metrics = match app.view.screen {

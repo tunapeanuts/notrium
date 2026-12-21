@@ -151,7 +151,7 @@ fn scenery_fills_the_terminal_in_every_theme() {
                     let area = frame.area();
                     frame
                         .render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
-                    home::draw_panorama(frame, area, area.height / 2, &app);
+                    home::draw_panorama(frame, &app);
                     theme.colorize(frame.buffer_mut(), area);
                 })
                 .unwrap();
@@ -162,6 +162,90 @@ fn scenery_fills_the_terminal_in_every_theme() {
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
     terminal.draw(|frame| draw(frame, &app)).unwrap();
     assert!(snapshot(&terminal).contains("Hidden note"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn home_panorama_stays_fixed_as_the_lists_grow() {
+    let root = std::env::temp_dir().join(format!("notrium-fixed-panorama-{}", std::process::id()));
+    let mut sparse = App::new(Vault::open(root.join("Sparse")).unwrap(), false);
+    sparse.vault.create_note("One note").unwrap();
+    let crowded_root = root.join("Crowded");
+    let mut crowded = App::new(Vault::open(crowded_root.clone()).unwrap(), false);
+    for index in 0..20 {
+        let folder = format!("Folder {index}");
+        std::fs::create_dir_all(crowded_root.join(&folder)).unwrap();
+        crowded.vault.create_note_in(&folder, "Note").unwrap();
+    }
+
+    for theme in ThemeId::ALL {
+        sparse.view.theme = theme;
+        crowded.view.theme = theme;
+        for (width, height) in [(43, 14), (60, 20), (100, 30), (160, 45)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            sparse.view.scenery = true;
+            terminal.draw(|frame| draw(frame, &sparse)).unwrap();
+            let panorama = terminal.backend().buffer().clone();
+            sparse.view.scenery = false;
+
+            for app in [&sparse, &crowded] {
+                terminal.draw(|frame| draw(frame, app)).unwrap();
+                let home = terminal.backend().buffer();
+                let body_top = header_height(Rect::new(0, 0, width, height), app);
+                // The margins and the row above the lists are unobstructed
+                // at these sizes, even when the lists grow. They must show
+                // the exact same cells as full-screen scenery.
+                for y in body_top..height - 1 {
+                    for x in [0, width - 1] {
+                        assert_eq!(
+                            home[(x, y)],
+                            panorama[(x, y)],
+                            "{theme:?} {width}x{height} at {x},{y}"
+                        );
+                    }
+                }
+                for x in 0..width {
+                    assert_eq!(
+                        home[(x, body_top)],
+                        panorama[(x, body_top)],
+                        "{theme:?} {width}x{height} at {x},{body_top}"
+                    );
+                }
+                // The navigation and the status bar remain solid over it.
+                assert!(home[(0, 0)].symbol() == " ");
+                assert!(
+                    snapshot(&terminal)
+                        .lines()
+                        .next()
+                        .unwrap()
+                        .contains("NOTRIUM")
+                );
+            }
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn fixed_panorama_keeps_the_original_home_scale() {
+    let root = std::env::temp_dir().join(format!("notrium-panorama-scale-{}", std::process::id()));
+    let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
+    app.view.theme = ThemeId::MontSaintMichel;
+    app.view.scenery = true;
+    for (width, height, horizon) in [(100, 30, 7), (160, 44, 11), (43, 14, 5)] {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let panorama = terminal.backend().buffer().clone();
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                frame.render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
+                bay::panorama(frame, area, horizon, app.view.anim.clock);
+                app.view.theme.colorize(frame.buffer_mut(), area);
+            })
+            .unwrap();
+        assert_eq!(panorama, *terminal.backend().buffer());
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 
