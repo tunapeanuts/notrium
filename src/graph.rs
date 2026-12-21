@@ -10,8 +10,10 @@
 //! niche for a note at the end of a path. The shape of the links within a
 //! building sets its style: gathered round one hub it is built Baroque, wide
 //! and symmetrical under a dome; strung out in chains it is built Gothic,
-//! tall, with a spire; anything between is Romanesque. A note with no links
-//! is no building but a figure in the streets: a townsman, a tree, a lamp.
+//! tall, with a spire; anything between is Romanesque. These are the
+//! European names: a theme may raise the same shapes in another
+//! [`Architecture`]. A note with no links is no building but a figure in the
+//! streets: a townsman, a tree, a lamp.
 //!
 //! The buildings are scattered over a plan of the town: the largest in the
 //! middle, those whose notes link set near each other with a road between
@@ -107,6 +109,45 @@ impl Ornament {
             Ornament::Window => "Window",
             Ornament::Statue => "Statue",
             Ornament::Column => "Column",
+        }
+    }
+}
+
+/// How the town is built, as its theme chooses. The same links raise a
+/// building of the same shape in either, and give each note the same
+/// place in it; what the building looks like and what its parts are
+/// called differ. [`Style`] and [`Ornament`] are named for the European.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Architecture {
+    /// Gothic, Baroque and Romanesque, with portals, windows and statues
+    /// in their niches, and lone columns.
+    European,
+    /// Japanese style architecture: castles, halls and houses under wide
+    /// roofs with eaves that turn up at the ends, with gates, lattice
+    /// windows and hanging lanterns, and lone pillars.
+    Japanese,
+}
+
+impl Architecture {
+    /// What a building of `style` is called.
+    pub fn style(self, style: Style) -> &'static str {
+        match (self, style) {
+            (Self::European, _) => style.name(),
+            (Self::Japanese, Style::Gothic) => "Castle",
+            (Self::Japanese, Style::Baroque) => "Hall",
+            (Self::Japanese, Style::Romanesque) => "House",
+        }
+    }
+
+    /// What a note standing as `ornament` is called.
+    pub fn ornament(self, ornament: Ornament) -> &'static str {
+        match (self, ornament) {
+            (Self::European, _) => ornament.name(),
+            (Self::Japanese, Ornament::Portal) => "Gate",
+            (Self::Japanese, Ornament::GreatWindow) => "Lattice window",
+            (Self::Japanese, Ornament::Window) => "Window",
+            (Self::Japanese, Ornament::Statue) => "Lantern",
+            (Self::Japanese, Ornament::Column) => "Pillar",
         }
     }
 }

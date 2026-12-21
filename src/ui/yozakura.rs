@@ -30,7 +30,52 @@ use std::cell::RefCell;
 use ratatui::{Frame, layout::Rect, style::Color};
 
 use super::{braille::Braille, tokyo};
-use crate::theme::{self, GOLD, GRANITE, NAVE, RUBRIC, SLATE, mix};
+use crate::{
+    graph::Architecture,
+    theme::{self, GOLD, GRANITE, NAVE, RUBRIC, SLATE, Theme, mix},
+};
+
+/// Everything this theme brings: its name, the mark beside it, the
+/// colours the screens take on, the buildings the Graph raises, the
+/// scene on the Home screen and the faint lines behind the page.
+pub const THEME: Theme = Theme {
+    name: "yozakura",
+    mark: MARK,
+    palette: &PALETTE,
+    architecture: Architecture::Japanese,
+    panorama,
+    page: draw,
+};
+
+/// The mark beside the name: the cherry trees at night in Braille dots,
+/// Tokyo Tower in the middle, and the trees on either bank leaning
+/// toward it.
+const MARK: [&str; 4] = [
+    "#....#.....#",
+    "##...#....##",
+    "###.###..###",
+    "############",
+];
+
+/// The stone palette as the cherry trees have it at night: a dark ground
+/// with the violet of the night sky in it, the pink of the blossom in the
+/// lights for the accents, Tokyo Tower's orange for gold, a violet blue,
+/// the green of the grass under the lamps and the red of the lanterns.
+const PALETTE: [(Color, Color); 13] = [
+    (theme::SHADOW, Color::Rgb(13, 11, 26)),
+    (theme::NAVE, Color::Rgb(19, 16, 36)),
+    (theme::APSE, Color::Rgb(33, 28, 58)),
+    (theme::MORTAR, Color::Rgb(72, 62, 104)),
+    (theme::GRANITE, Color::Rgb(164, 154, 186)),
+    (theme::IVORY, Color::Rgb(246, 238, 248)),
+    (theme::TAWNY, Color::Rgb(240, 168, 206)),
+    (theme::GOLD, Color::Rgb(250, 176, 92)),
+    (theme::SLATE, Color::Rgb(136, 140, 236)),
+    (theme::SEA, Color::Rgb(112, 206, 150)),
+    (theme::SAND, Color::Rgb(232, 206, 196)),
+    (theme::RUST, Color::Rgb(232, 86, 100)),
+    (theme::RUBRIC, Color::Rgb(244, 132, 172)),
+];
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::Rgb(r, g, b)

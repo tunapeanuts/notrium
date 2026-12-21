@@ -15,10 +15,7 @@ use ratatui::{
     widgets::{Block, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 
-use super::{
-    bay, chips, display_width, dubrovnik, edinburgh, facade::Facade, files, fuji, live_mode_color,
-    markdown, tokyo, truncate, venice, yozakura,
-};
+use super::{chips, display_width, facade::Facade, files, live_mode_color, markdown, truncate};
 use crate::{
     App, INK_MS,
     editor::{Editor, Mode},
@@ -124,15 +121,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) -> (usize, usize) {
         (bays, None, None)
     };
     frame.render_widget(Block::new().style(Style::new().bg(NAVE)), nave);
-    match app.view.theme {
-        ThemeId::MontSaintMichel => bay::draw(frame, nave, app.view.anim.clock),
-        ThemeId::Edinburgh => edinburgh::draw(frame, nave, app.view.anim.clock),
-        ThemeId::Venice => venice::draw(frame, nave, app.view.anim.clock),
-        ThemeId::Dubrovnik => dubrovnik::draw(frame, nave, app.view.anim.clock),
-        ThemeId::MidnightTokyo => tokyo::draw(frame, nave, app.view.anim.clock),
-        ThemeId::MountFuji => fuji::draw(frame, nave, app.view.anim.clock),
-        ThemeId::Yozakura => yozakura::draw(frame, nave, app.view.anim.clock),
-    }
+    (app.view.theme.theme().page)(frame, nave, app.view.anim.clock);
 
     // Cornice and plinth take on the colour of the current mode over the page.
     let columns: Vec<u16> = tree.map(|(_, x)| x).into_iter().chain(column).collect();

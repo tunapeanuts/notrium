@@ -26,7 +26,50 @@ use ratatui::{Frame, layout::Rect, style::Color};
 use time::OffsetDateTime;
 
 use super::braille::Braille;
-use crate::theme::{self, GOLD, GRANITE, NAVE, SAND, SLATE, mix};
+use crate::{
+    graph::Architecture,
+    theme::{self, GOLD, GRANITE, NAVE, SAND, SLATE, Theme, mix},
+};
+
+/// Everything this theme brings: its name, the mark beside it, the
+/// colours the screens take on, the buildings the Graph raises, the
+/// scene on the Home screen and the faint lines behind the page.
+pub const THEME: Theme = Theme {
+    name: "edinburgh",
+    mark: MARK,
+    palette: &PALETTE,
+    architecture: Architecture::European,
+    panorama,
+    page: draw,
+};
+
+/// The mark beside the name: Edinburgh Castle in Braille dots, the flag
+/// over the palace, its turrets and walls, and the crag beneath.
+const MARK: [&str; 4] = [
+    "......#.....",
+    "..#.#####.#.",
+    ".##########.",
+    "############",
+];
+
+/// The stone palette as Edinburgh has it: a dark ground with the blue of
+/// the late evening in it, honey sandstone for the accents, the low sun for
+/// gold, the saltire's blue and the green of the gardens, muted.
+const PALETTE: [(Color, Color); 13] = [
+    (theme::SHADOW, Color::Rgb(15, 17, 21)),
+    (theme::NAVE, Color::Rgb(21, 24, 30)),
+    (theme::APSE, Color::Rgb(34, 38, 46)),
+    (theme::MORTAR, Color::Rgb(74, 80, 92)),
+    (theme::GRANITE, Color::Rgb(158, 151, 140)),
+    (theme::IVORY, Color::Rgb(232, 224, 206)),
+    (theme::TAWNY, Color::Rgb(204, 168, 116)),
+    (theme::GOLD, Color::Rgb(230, 184, 104)),
+    (theme::SLATE, Color::Rgb(116, 144, 180)),
+    (theme::SEA, Color::Rgb(118, 160, 118)),
+    (theme::SAND, Color::Rgb(198, 168, 126)),
+    (theme::RUST, Color::Rgb(184, 88, 74)),
+    (theme::RUBRIC, Color::Rgb(202, 114, 98)),
+];
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::Rgb(r, g, b)

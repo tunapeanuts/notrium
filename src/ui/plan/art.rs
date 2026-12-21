@@ -1,11 +1,18 @@
-//! Braille miniatures for buildings and street figures.
+//! Braille miniatures for buildings and street figures, in the town's
+//! architecture: European here, Japanese in `japanese`.
 
-use crate::graph::{Building, Style as Manner};
+mod japanese;
+
+use crate::graph::{Architecture, Building, Style as Manner};
 
 /// The figure a note with no links is drawn as: townsfolk mostly, and the
 /// trees and furniture of a street, the same for the same note each time:
 /// a cell's worth of it if `small`, and but a stroke if very small.
-pub(super) fn figure_art(building: &Building, small: Option<bool>) -> &'static [&'static str] {
+pub(super) fn figure_art(
+    building: &Building,
+    small: Option<bool>,
+    architecture: Architecture,
+) -> &'static [&'static str] {
     const STREET: [(&[&str], &[&str]); 17] = [
         (PERSON, &["#.", "##", "#.", "#."]),
         (PERSON, &[".#", "##", ".#", ".#"]),
@@ -25,8 +32,12 @@ pub(super) fn figure_art(building: &Building, small: Option<bool>) -> &'static [
         (FOUNTAIN, &["#.", "##", "##", "##"]),
         (FLAG, &["##", "#.", "#.", "#."]),
     ];
+    let street = match architecture {
+        Architecture::European => &STREET,
+        Architecture::Japanese => &japanese::STREET,
+    };
     let mixed = (building.hub as u64 ^ 0x5eed).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40;
-    let (full, cell) = STREET[mixed as usize % STREET.len()];
+    let (full, cell) = street[mixed as usize % street.len()];
     match small {
         None => full,
         Some(false) => cell,
@@ -68,14 +79,15 @@ const CYPRESS: &[&str] = &[
 
 /// The miniature a building is drawn as on the plan, by its style and how
 /// many notes it holds, no larger than the `largest` of the four sizes.
-pub(super) fn icon(building: &Building, largest: usize) -> &'static [&'static str] {
+pub(super) fn icon(
+    building: &Building,
+    largest: usize,
+    architecture: Architecture,
+) -> &'static [&'static str] {
     let notes = building.notes.len();
     let Some(manner) = building.style else {
         return PERSON;
     };
-    if notes == 1 {
-        return MONUMENT;
-    }
     let tier = match notes {
         0..=2 => 0,
         3..=7 => 1,
@@ -83,6 +95,12 @@ pub(super) fn icon(building: &Building, largest: usize) -> &'static [&'static st
         _ => 3,
     }
     .min(largest);
+    if architecture == Architecture::Japanese {
+        return japanese::icon(manner, notes, tier);
+    }
+    if notes == 1 {
+        return MONUMENT;
+    }
     match (manner, tier) {
         (Manner::Gothic, 0) => GOTHIC0,
         (Manner::Gothic, 1) => GOTHIC1,

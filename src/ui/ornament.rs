@@ -5,7 +5,9 @@
 //! its niche, or, where no note stands, a blind arch. Each style draws its
 //! own: Gothic in pointed arches under gables and a spire, Baroque in round
 //! arches and pediments under a dome, Romanesque in plain round arches under
-//! a low gable. A note with no links stands apart as a column.
+//! a low gable. A note with no links stands apart as a column. The themes
+//! that build in Japanese style architecture draw the same frame and pieces
+//! their own way, in `japanese`.
 //!
 //! Everything is drawn in dots, `x` across from a building's left edge and
 //! `y` up from the ground; a bay is sixteen dots square.
@@ -15,7 +17,9 @@ use std::f64::consts::PI;
 use ratatui::style::Color;
 
 use super::braille::Braille;
-use crate::graph::{BAY, COLUMN, Ornament, Style};
+use crate::graph::{Architecture, BAY, COLUMN, Ornament, Style};
+
+mod japanese;
 
 /// Dots across a bay and up a storey.
 pub const SPAN: i32 = 2 * BAY;
@@ -145,7 +149,16 @@ pub struct Piece {
 
 /// The frame of a building: walls, storeys, its buttresses or pilasters,
 /// and its crown.
-pub fn frame(pen: &mut Pen, style: Style, heights: &[usize], ink: &Ink) {
+pub fn frame(
+    pen: &mut Pen,
+    architecture: Architecture,
+    style: Style,
+    heights: &[usize],
+    ink: &Ink,
+) {
+    if architecture == Architecture::Japanese {
+        return japanese::frame(pen, style, heights, ink);
+    }
     let bays = heights.len();
     let span = f64::from(SPAN);
     let width = bays as f64 * span;
@@ -311,12 +324,15 @@ pub fn frame(pen: &mut Pen, style: Style, heights: &[usize], ink: &Ink) {
 /// blind arch where no note stands.
 pub fn piece(
     pen: &mut Pen,
+    architecture: Architecture,
     style: Style,
-    bay: usize,
-    storey: usize,
+    (bay, storey): (usize, usize),
     piece: Option<&Piece>,
     faint: Color,
 ) {
+    if architecture == Architecture::Japanese {
+        return japanese::piece(pen, style, (bay, storey), piece, faint);
+    }
     let (ox, oy) = (
         bay as f64 * f64::from(SPAN),
         storey as f64 * f64::from(SPAN),
@@ -497,7 +513,10 @@ pub fn piece(
 
 /// A lone column at `index` along the row of columns: whole, or broken off
 /// at a height of its own.
-pub fn column(pen: &mut Pen, index: usize, note: usize, color: Color) {
+pub fn column(pen: &mut Pen, architecture: Architecture, index: usize, note: usize, color: Color) {
+    if architecture == Architecture::Japanese {
+        return japanese::pillar(pen, index, note, color);
+    }
     let x = index as f64 * f64::from(SHAFT);
     let p = |dx: f64, y: f64| (x + dx, y);
     let grain = note.wrapping_mul(2_654_435_761) % 4;

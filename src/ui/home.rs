@@ -11,13 +11,10 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::{
-    Scene, bay, chips, dubrovnik, edinburgh, fuji, pane, relative_time, tokyo, truncate, venice,
-    yozakura,
-};
+use super::{Scene, chips, pane, relative_time, truncate};
 use crate::{
     App, calendar,
-    theme::{APSE, GRANITE, IVORY, MORTAR, NAVE, TAWNY, ThemeId, mix},
+    theme::{APSE, GRANITE, IVORY, MORTAR, NAVE, TAWNY, mix},
     vault::Folder,
 };
 
@@ -86,16 +83,7 @@ pub(super) fn draw_panorama(frame: &mut Frame, app: &App) {
     // above the horizon when its lists filled about half the body. Keep
     // that framing in both modes, with enough sky for small landmarks.
     let horizon = (area.height / 4).max(5);
-    let clock = app.view.anim.clock;
-    match app.view.theme {
-        ThemeId::MontSaintMichel => bay::panorama(frame, area, horizon, clock),
-        ThemeId::Edinburgh => edinburgh::panorama(frame, area, horizon, clock),
-        ThemeId::Venice => venice::panorama(frame, area, horizon, clock),
-        ThemeId::Dubrovnik => dubrovnik::panorama(frame, area, horizon, clock),
-        ThemeId::MidnightTokyo => tokyo::panorama(frame, area, horizon, clock),
-        ThemeId::MountFuji => fuji::panorama(frame, area, horizon, clock),
-        ThemeId::Yozakura => yozakura::panorama(frame, area, horizon, clock),
-    }
+    (app.view.theme.theme().panorama)(frame, area, horizon, app.view.anim.clock);
 }
 
 fn draw_content(frame: &mut Frame, area: Rect, app: &App, folders: &[(Folder, usize)]) {
