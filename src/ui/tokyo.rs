@@ -141,7 +141,7 @@ fn noise2(x: f64, y: f64, salt: u64) -> f64 {
 /// How far Tokyo Tower reaches to either side of its middle at `v` of its
 /// height up, as a fraction of its height: the splayed legs and the
 /// trunk, the main deck, the top deck and the antenna.
-fn reach(v: f64) -> Option<f64> {
+pub(super) fn reach(v: f64) -> Option<f64> {
     if !(0.0..=1.0).contains(&v) {
         return None;
     }
@@ -157,7 +157,7 @@ fn reach(v: f64) -> Option<f64> {
 }
 
 /// Whether `u`, `v` of the tower falls in the arch between its legs.
-fn arch(u: f64, v: f64) -> bool {
+pub(super) fn arch(u: f64, v: f64) -> bool {
     v < 0.15 * (1.0 - (u / 0.094).powi(2)).max(0.0).sqrt()
 }
 

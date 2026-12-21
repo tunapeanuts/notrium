@@ -35,17 +35,22 @@ pub enum ThemeId {
     /// five-storied pagoda: the blue sky, Fuji's snow, the pink of the
     /// blossom and the pagoda's vermilion.
     MountFuji,
+    /// Cherry blossom at night along a moat in Tokyo: the violet night,
+    /// blossom pale in the lights, paper lanterns, and Tokyo Tower's
+    /// orange far off.
+    Yozakura,
 }
 
 impl ThemeId {
     /// Every theme, in the order switching goes through them.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::MontSaintMichel,
         Self::Edinburgh,
         Self::Venice,
         Self::Dubrovnik,
         Self::MidnightTokyo,
         Self::MountFuji,
+        Self::Yozakura,
     ];
 
     pub fn name(self) -> &'static str {
@@ -56,6 +61,7 @@ impl ThemeId {
             Self::Dubrovnik => "dubrovnik",
             Self::MidnightTokyo => "midnight-tokyo",
             Self::MountFuji => "mount-fuji",
+            Self::Yozakura => "yozakura",
         }
     }
 
@@ -68,6 +74,7 @@ impl ThemeId {
             "dubrovnik" => Some(Self::Dubrovnik),
             "midnight-tokyo" => Some(Self::MidnightTokyo),
             "mount-fuji" => Some(Self::MountFuji),
+            "yozakura" => Some(Self::Yozakura),
             _ => None,
         }
     }
@@ -105,6 +112,7 @@ impl ThemeId {
             Self::Dubrovnik => &DUBROVNIK,
             Self::MidnightTokyo => &MIDNIGHT_TOKYO,
             Self::MountFuji => &MOUNT_FUJI,
+            Self::Yozakura => &YOZAKURA,
         };
         let mut mapped = HashMap::new();
         for y in area.top()..area.bottom() {
@@ -243,6 +251,26 @@ const MOUNT_FUJI: [(Color, Color); 13] = [
     (RUBRIC, Color::Rgb(238, 126, 140)),
 ];
 
+/// The stone palette as the cherry trees have it at night: a dark ground
+/// with the violet of the night sky in it, the pink of the blossom in the
+/// lights for the accents, Tokyo Tower's orange for gold, a violet blue,
+/// the green of the grass under the lamps and the red of the lanterns.
+const YOZAKURA: [(Color, Color); 13] = [
+    (SHADOW, Color::Rgb(13, 11, 26)),
+    (NAVE, Color::Rgb(19, 16, 36)),
+    (APSE, Color::Rgb(33, 28, 58)),
+    (MORTAR, Color::Rgb(72, 62, 104)),
+    (GRANITE, Color::Rgb(164, 154, 186)),
+    (IVORY, Color::Rgb(246, 238, 248)),
+    (TAWNY, Color::Rgb(240, 168, 206)),
+    (GOLD, Color::Rgb(250, 176, 92)),
+    (SLATE, Color::Rgb(136, 140, 236)),
+    (SEA, Color::Rgb(112, 206, 150)),
+    (SAND, Color::Rgb(232, 206, 196)),
+    (RUST, Color::Rgb(232, 86, 100)),
+    (RUBRIC, Color::Rgb(244, 132, 172)),
+];
+
 /// A colour moved from the stone palette to `palette`: by its nearest
 /// colour there, keeping most of how far it lies from it.
 fn recolor(palette: &[(Color, Color)], color: Color) -> Color {
@@ -364,6 +392,7 @@ mod tests {
             Some(ThemeId::MidnightTokyo)
         );
         assert_eq!(ThemeId::parse("Mount-Fuji"), Some(ThemeId::MountFuji));
+        assert_eq!(ThemeId::parse("Yozakura"), Some(ThemeId::Yozakura));
         assert_eq!(ThemeId::parse("stone"), Some(ThemeId::MontSaintMichel));
         let mut buffer = Buffer::empty(Rect::new(0, 0, 1, 1));
         buffer[(0, 0)].set_bg(SEA);

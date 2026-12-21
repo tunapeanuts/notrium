@@ -19,6 +19,7 @@ mod plan;
 mod tokyo;
 mod venice;
 pub(crate) mod write;
+mod yozakura;
 
 use std::{
     path::Path,
@@ -180,6 +181,15 @@ const FUJI: [&str; 4] = [
     "############",
 ];
 
+/// The cherry trees at night the same way: Tokyo Tower in the middle, and
+/// the trees on either bank leaning toward it.
+const YOZAKURA: [&str; 4] = [
+    "#....#.....#",
+    "##...#....##",
+    "###.###..###",
+    "############",
+];
+
 /// The theme's mark as one row of Braille cells.
 pub fn mark(theme: ThemeId) -> String {
     let rows = match theme {
@@ -189,6 +199,7 @@ pub fn mark(theme: ThemeId) -> String {
         ThemeId::Dubrovnik => MINCETA,
         ThemeId::MidnightTokyo => TOKYO,
         ThemeId::MountFuji => FUJI,
+        ThemeId::Yozakura => YOZAKURA,
     };
     // Dot bits of a Braille cell, by (column, row) within the cell.
     const BITS: [[u32; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];

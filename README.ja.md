@@ -41,7 +41,7 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 - **Obsidian からの取り込み**：Vault を、添付ファイルと `.obsidian` の設定ごと、内容を変えずに新しいフォルダへコピーします。
 - **テーマ**：メインのテーマは古いヨーロッパの 4 つの場所で、夕暮れのモン・サン＝ミシェル、夏の夕方のエディンバラ、薄雲のかかったベネチア、夏の午後のドゥブロヴニクを描いています。
   テーマごとに配色、上部のロゴ、背景の風景が変わります。
-  ヨーロッパのほかに、日本の名所として、真夜中の東京と春の富士山のテーマもあります。
+  ヨーロッパのほかに、日本の名所として、真夜中の東京、春の富士山、東京の夜桜のテーマもあります。
   動きはゆっくりで、`--no-motion` で止められます。
 
 ## エディタ
@@ -68,12 +68,16 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 ヨーロッパのほかに、日本の名所のテーマもあります。
 
 <details>
-<summary><b>日本</b>：真夜中の東京、春の富士山</summary>
+<summary><b>日本</b>：真夜中の東京、春の富士山、夜桜</summary>
 <br>
 <table>
   <tr>
     <td width="50%" align="center"><img src="docs/images/home-midnight-tokyo.png" alt="高いところから見た、オレンジに灯る東京タワーと真夜中の街の明かり"><br><code>midnight-tokyo</code>：高層ビルの上から見た、真夜中の東京タワーと街</td>
     <td width="50%" align="center"><img src="docs/images/home-mount-fuji.png" alt="満開の桜の向こうに雪をかぶった富士山、右に五重塔"><br><code>mount-fuji</code>：春の朝、満開の桜と五重塔の向こうに見える富士山</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/home-yozakura.png" alt="夜のお堀に咲く満開の桜、両岸に並ぶ祭りの屋台と提灯、遠くにオレンジに灯る東京タワー"><br><code>yozakura</code>：お堀の夜桜。両岸の堤防に祭りの屋台と提灯が並び、遠くに東京タワーが見える</td>
+    <td width="50%"></td>
   </tr>
 </table>
 </details>

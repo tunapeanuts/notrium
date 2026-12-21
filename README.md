@@ -25,7 +25,7 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 - **Daily calendar.** Show any folder as a month calendar. Notes named by date (`2026-06-15.md`) are marked on it, and choosing an empty day creates that day's note.
 - **Local Git backups.** Optionally commit the vault's Markdown to Git a little while after you stop writing. Nothing is ever pushed.
 - **Obsidian import.** Copy a vault, with its attachments and `.obsidian` settings, into a new folder without changing a byte.
-- **Themes.** The main themes are four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh on a summer evening, Venice under thin cloud and Dubrovnik on a summer afternoon. Beyond Europe there are famous places in Japan: Tokyo at midnight and Mount Fuji in spring. The motion is slow and calm, and `--no-motion` turns it off.
+- **Themes.** The main themes are four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh on a summer evening, Venice under thin cloud and Dubrovnik on a summer afternoon. Beyond Europe there are famous places in Japan: Tokyo at midnight, Mount Fuji in spring and cherry blossom at night in Tokyo. The motion is slow and calm, and `--no-motion` turns it off.
 
 ## The editor
 
@@ -50,12 +50,16 @@ The main themes are four places in old Europe.
 Beyond Europe, there are also themes from famous places in Japan.
 
 <details>
-<summary><b>Japan</b>: Tokyo at midnight and Mount Fuji in spring</summary>
+<summary><b>Japan</b>: Tokyo at midnight, Mount Fuji in spring and cherry blossom at night</summary>
 <br>
 <table>
   <tr>
     <td width="50%" align="center"><img src="docs/images/home-midnight-tokyo.png" alt="Tokyo Tower lit orange among the lights of the city at midnight, seen from high above"><br><code>midnight-tokyo</code>: Tokyo Tower and the city at midnight, seen from high above</td>
     <td width="50%" align="center"><img src="docs/images/home-mount-fuji.png" alt="Mount Fuji under snow beyond cherry trees in bloom, with a five-storied pagoda on the right"><br><code>mount-fuji</code>: Mount Fuji beyond cherry trees in bloom and a five-storied pagoda on a spring morning</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/home-yozakura.png" alt="Cherry trees in bloom at night over a moat, with festival stalls and paper lanterns along both banks and Tokyo Tower lit orange far off"><br><code>yozakura</code>: cherry blossom at night along a moat, with festival stalls and lanterns on the banks and Tokyo Tower far off</td>
+    <td width="50%"></td>
   </tr>
 </table>
 </details>
