@@ -39,8 +39,9 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 - **ローカルの Git バックアップ**：書き終えて少し経つと、Vault の Markdown を Git にコミットできます。
   push はしません。
 - **Obsidian からの取り込み**：Vault を、添付ファイルと `.obsidian` の設定ごと、内容を変えずに新しいフォルダへコピーします。
-- **5 つのテーマ**：夕暮れのモン・サン＝ミシェル、夏の夕方のエディンバラ、薄雲のかかったベネチア、夏の午後のドゥブロヴニク、真夜中の東京の 5 つです。
+- **テーマ**：古いヨーロッパの 4 つの場所、夕暮れのモン・サン＝ミシェル、夏の夕方のエディンバラ、薄雲のかかったベネチア、夏の午後のドゥブロヴニクを描いています。
   テーマごとに配色、上部のロゴ、背景の風景が変わります。
+  特別枠として、真夜中の東京のテーマもあります。
   動きはゆっくりで、`--no-motion` で止められます。
 
 ## エディタ
@@ -49,13 +50,22 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 
 ## テーマ
 
-| `mont-saint-michel` | `edinburgh` |
-| --- | --- |
-| ![湾の向こうに見える夕暮れのモン・サン＝ミシェル](docs/images/home-mont-saint-michel.png) | ![夕方の町の上、岩山に建つエディンバラ城](docs/images/home-edinburgh.png) |
-| **`venice`** | **`dubrovnik`** |
-| ![サルーテ聖堂の円屋根が見えるベネチアの大運河](docs/images/home-venice.png) | ![丘の上から見下ろしたドゥブロヴニクの旧市街と港](docs/images/home-dubrovnik.png) |
-| **`midnight-tokyo`** | |
-| ![真夜中の街の上にオレンジ色に灯る東京タワー。奥に湾とスカイツリーが見える](docs/images/home-midnight-tokyo.png) | |
+テーマは、それぞれある場所のある時刻を描いています。
+配色、上部のロゴ、Home の背景の風景、ページの奥の淡い線画がテーマごとに変わります。
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/home-mont-saint-michel.png" alt="湾の向こうに見える夕暮れのモン・サン＝ミシェル"><br><code>mont-saint-michel</code>：夕暮れの湾に浮かぶモン・サン＝ミシェル</td>
+    <td width="50%" align="center"><img src="docs/images/home-edinburgh.png" alt="夕方の町の上、岩山に建つエディンバラ城"><br><code>edinburgh</code>：夏の夕方、町の上の岩山に建つ城</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/home-venice.png" alt="サルーテ聖堂の円屋根が見えるベネチアの大運河"><br><code>venice</code>：薄雲のかかった空の下の大運河</td>
+    <td width="50%" align="center"><img src="docs/images/home-dubrovnik.png" alt="丘の上から見下ろしたドゥブロヴニクの旧市街と港"><br><code>dubrovnik</code>：夏の午後、丘から見下ろした旧市街と港</td>
+  </tr>
+</table>
+
+このほかに特別枠として、ヨーロッパの外のテーマ `midnight-tokyo` があります。
+高層ビルの上から見た、真夜中の東京タワーと街を描いています。
 
 Home と Graph では `t`、どの画面でも `Ctrl+T` を押すと、次のテーマに切り替わります。
 選んだテーマは Vault に保存されます。
@@ -115,7 +125,7 @@ cargo install --locked --path .
 
 ```bash
 notrium ~/notes                   # メモのフォルダを開く。なければ作る
-notrium ~/notes --theme venice    # テーマを指定して起動する（mont-saint-michel、edinburgh、venice、dubrovnik、midnight-tokyo）
+notrium ~/notes --theme venice    # 上のテーマのどれかで起動する
 notrium ~/notes --no-motion       # 動きを止める
 ```
 
