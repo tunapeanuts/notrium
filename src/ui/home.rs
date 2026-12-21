@@ -82,7 +82,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
 /// The landscape's geometry follows the terminal, independently of the panes.
 pub(super) fn draw_panorama(frame: &mut Frame, app: &App) {
     let area = frame.area();
-    let horizon = area.height / 2;
+    // The original Home composition left roughly a quarter of the screen
+    // above the horizon when its lists filled about half the body. Keep
+    // that framing in both modes, with enough sky for small landmarks.
+    let horizon = (area.height / 4).max(5);
     let clock = app.view.anim.clock;
     match app.view.theme {
         ThemeId::MontSaintMichel => bay::panorama(frame, area, horizon, clock),

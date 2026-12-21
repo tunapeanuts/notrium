@@ -226,6 +226,29 @@ fn home_panorama_stays_fixed_as_the_lists_grow() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn fixed_panorama_keeps_the_original_home_scale() {
+    let root = std::env::temp_dir().join(format!("notrium-panorama-scale-{}", std::process::id()));
+    let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
+    app.view.theme = ThemeId::MontSaintMichel;
+    app.view.scenery = true;
+    for (width, height, horizon) in [(100, 30, 7), (160, 44, 11), (43, 14, 5)] {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let panorama = terminal.backend().buffer().clone();
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                frame.render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
+                bay::panorama(frame, area, horizon, app.view.anim.clock);
+                app.view.theme.colorize(frame.buffer_mut(), area);
+            })
+            .unwrap();
+        assert_eq!(panorama, *terminal.backend().buffer());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn snapshot(terminal: &Terminal<TestBackend>) -> String {
     let buffer = terminal.backend().buffer();
     let area = buffer.area;
