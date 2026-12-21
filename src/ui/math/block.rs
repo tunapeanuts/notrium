@@ -155,10 +155,32 @@ pub(super) fn layout(nodes: &[Node], tight: bool) -> Block {
         return grid(if aligned { "aligned" } else { "gather" }, &rows);
     }
     let classes = classes(nodes);
+    let mut laid: Vec<Block> = nodes.iter().map(|node| layout_node(node, tight)).collect();
+    // An integral sign grows to the height of what it integrates: what
+    // follows it up to the next relation or integral.
+    if !tight {
+        for (i, node) in nodes.iter().enumerate() {
+            if classes[i] != Class::Int {
+                continue;
+            }
+            let end = (i + 1..nodes.len())
+                .find(|&j| matches!(classes[j], Class::Rel | Class::Int))
+                .unwrap_or(nodes.len());
+            let integrand = &laid[i + 1..end];
+            let above = integrand.iter().map(|b| b.base).max().unwrap_or(0);
+            let below = integrand
+                .iter()
+                .map(|b| b.height() - 1 - b.base)
+                .max()
+                .unwrap_or(0);
+            if let Some(tall) = integral(node, above, below) {
+                laid[i] = tall;
+            }
+        }
+    }
     let mut blocks = Vec::new();
     let mut last: Option<Class> = None;
-    for (node, &class) in nodes.iter().zip(&classes) {
-        let block = layout_node(node, tight);
+    for (block, &class) in laid.into_iter().zip(&classes) {
         if block.width == 0 && block.height() == 1 {
             continue;
         }
@@ -189,34 +211,7 @@ fn layout_node(node: &Node, tight: bool) -> Block {
         Node::Binom(n, k) => {
             Block::stack(&[layout(n, tight), Block::text(""), layout(k, tight)], 1).fenced("(", ")")
         }
-        Node::Sqrt(index, inner) => {
-            let inner = layout(inner, tight);
-            let root = match index.as_deref().map(|index| linear(index, true)).as_deref() {
-                None | Some("2") => "√".to_owned(),
-                Some("3") => "∛".to_owned(),
-                Some("4") => "∜".to_owned(),
-                Some(_) => {
-                    let index = index.as_deref().unwrap_or_default();
-                    scripted(index, superscript).unwrap_or_else(|| linear(index, true)) + "√"
-                }
-            };
-            let lead = width(&root);
-            let mut rows = vec![format!("{}{}", " ".repeat(lead), "_".repeat(inner.width))];
-            let last = inner.height() - 1;
-            for (r, row) in inner.rows.iter().enumerate() {
-                let edge = if r == last {
-                    root.clone()
-                } else {
-                    format!("{}│", " ".repeat(lead - 1))
-                };
-                rows.push(format!("{edge}{}", padded(row, 0, inner.width)));
-            }
-            Block {
-                rows,
-                base: inner.base + 1,
-                width: lead + inner.width,
-            }
-        }
+        Node::Sqrt(index, inner) => radical(index.as_deref(), layout(inner, tight)),
         Node::Scripts(base, sub, sup) => {
             let limits = matches!(base.class(), Class::Op | Class::Lim);
             let base_block = layout_node(base, tight);
@@ -297,6 +292,106 @@ fn layout_node(node: &Node, tight: bool) -> Block {
         Node::Accent(..) => Block::text(&linear_node(node)),
         Node::Newline | Node::Amp => Block::text(""),
     }
+}
+
+/// A root: the radical drawn up from a hook to a bar over the whole of
+/// what it holds, the index above the hook. A root of one character needs
+/// no bar.
+fn radical(index: Option<&[Node]>, inner: Block) -> Block {
+    // The index is raised a row already, so it keeps its own size.
+    let index = match index.map(|index| linear(index, true)) {
+        Some(index) if index != "2" => index,
+        _ => String::new(),
+    };
+    let h = inner.height();
+    if index.is_empty() && h == 1 && inner.width == 1 {
+        return Block::text(&format!("√{}", inner.rows[0]));
+    }
+    // The radical climbs one column for each row it rises, from the hook
+    // on the bottom row to the bar on the row above the top.
+    let lead = width(&index).saturating_sub(h);
+    let bar = lead + h + 1;
+    let total = bar + 1 + inner.width;
+    let mut rows = vec![padded(&"_".repeat(inner.width + 1), bar, total)];
+    for (r, row) in inner.rows.iter().enumerate() {
+        let r = r + 1;
+        let stroke = if r == h {
+            format!("{}╲╱", " ".repeat(lead))
+        } else {
+            format!("{}╱", " ".repeat(lead + 1 + h - r))
+        };
+        rows.push(format!(
+            "{}{}",
+            padded(&stroke, 0, bar + 1),
+            padded(row, 0, inner.width)
+        ));
+    }
+    if !index.is_empty() {
+        let at = h - 1;
+        let row: Vec<char> = rows[at].chars().collect();
+        let end = lead + h;
+        let start = end - width(&index);
+        rows[at] = row[..start].iter().collect::<String>()
+            + &index
+            + &row[end..].iter().collect::<String>();
+    }
+    Block {
+        rows,
+        base: inner.base + 1,
+        width: total,
+    }
+}
+
+/// An integral sign drawn from its pieces, `above` rows over the line the
+/// formula stands on and `below` under it, its limits beside its top and
+/// its foot. None for a sign that has no pieces, such as `∮`.
+fn integral(node: &Node, above: usize, below: usize) -> Option<Block> {
+    let (sign, sub, sup) = match node {
+        Node::Scripts(base, sub, sup) => (&**base, sub.as_deref(), sup.as_deref()),
+        other => (other, None, None),
+    };
+    let count = match sign {
+        Node::Atom(text, Class::Int) => match text.as_str() {
+            "∫" => 1,
+            "∬" => 2,
+            "∭" => 3,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let sup = sup.map_or_else(|| Block::text(""), |sup| layout(sup, true));
+    let sub = sub.map_or_else(|| Block::text(""), |sub| layout(sub, true));
+    let above = above.max(1);
+    let below = below
+        .max(1)
+        .max((sup.height() + sub.height() + 1).saturating_sub(above + 1));
+    let height = above + below + 1;
+    let limits = sup.width.max(sub.width);
+    let foot = height - sub.height();
+    let rows = (0..height)
+        .map(|r| {
+            let piece = if r == 0 {
+                "⌠"
+            } else if r == height - 1 {
+                "⌡"
+            } else {
+                "⎮"
+            };
+            let limit = if r < sup.height() {
+                sup.rows[r].as_str()
+            } else if r >= foot {
+                sub.rows[r - foot].as_str()
+            } else {
+                ""
+            };
+            format!("{}{}", piece.repeat(count), padded(limit, 0, limits))
+        })
+        .collect();
+    Some(Block {
+        rows,
+        base: above,
+        width: count + limits,
+    })
 }
 
 /// An environment's cells in columns: matrices centred with room between

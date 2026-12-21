@@ -1,11 +1,14 @@
 //! TeX math set in the terminal, for `$…$` and `$$…$$` in the preview.
 //!
-//! Math within a line is set on that line in Unicode: Greek letters and
-//! operators as their own characters, simple scripts as superscript and
-//! subscript characters, fractions with a slash. Math on its own lines is
-//! laid out in two dimensions: fractions stacked over a rule, limits above
-//! and below sums, roots under a bar, tall brackets round tall contents, and
-//! matrices, cases and aligned equations in columns.
+//! Math within a line is set on that line in Unicode: letters in
+//! mathematical italic as TeX sets them, `\mathbf`, `\mathbb` and the other
+//! faces in Unicode's mathematical letters, Greek letters and operators as
+//! their own characters, simple scripts as superscript and subscript
+//! characters, fractions with a slash. Math on its own lines is laid out in
+//! two dimensions: fractions stacked over a rule, limits above and below
+//! sums, integral signs as tall as what they integrate, roots under a bar
+//! drawn from the radical, tall brackets round tall contents, and matrices,
+//! cases and aligned equations in columns.
 
 mod block;
 mod symbols;
@@ -13,7 +16,7 @@ mod symbols;
 mod tests;
 
 use block::layout;
-use symbols::{negate, restyle, subscript, superscript, symbol};
+use symbols::{italic, negate, restyle, subscript, superscript, symbol};
 
 /// Math within a line, on one line.
 pub fn inline(tex: &str) -> String {
@@ -447,7 +450,9 @@ impl Parser {
                 Node::Grid(env, rows)
             }
             "mathbb" | "mathcal" | "mathscr" | "mathfrak" | "mathbf" | "boldsymbol" | "bm"
-            | "mathit" | "mathsf" | "mathtt" => Node::Group(restyle(name, self.argument())),
+            | "mathit" | "mathnormal" | "mathsf" | "mathtt" => {
+                Node::Group(restyle(name, self.argument()))
+            }
             "overset" | "stackrel" => {
                 let over = self.argument();
                 Node::Over(over, self.argument())
@@ -503,6 +508,15 @@ impl Parser {
             "|" => atom("‖", Class::Ord),
             "%" | "$" | "&" | "#" | "_" => atom(name, Class::Ord),
             _ => match symbol(name) {
+                // Small Greek letters are italic, as TeX sets them; capitals
+                // stand upright.
+                Some((text, Class::Ord))
+                    if text
+                        .chars()
+                        .all(|c| matches!(c, 'α'..='ω' | 'ϵ' | 'ϑ' | 'ϰ' | 'ϕ' | 'ϱ' | 'ϖ')) =>
+                {
+                    atom(&text.chars().map(italic).collect::<String>(), Class::Ord)
+                }
                 Some((text, class)) => atom(text, class),
                 None => atom(&format!("\\{name}"), Class::Ord),
             },
@@ -530,6 +544,8 @@ fn char_atom(c: char) -> Node {
         '(' | '[' => Class::Open,
         ')' | ']' | '!' => Class::Close,
         '~' => return space(1),
+        // Letters stand for quantities, set in italic as TeX sets them.
+        c if c.is_ascii_alphabetic() => return atom(&italic(c).to_string(), Class::Ord),
         _ => Class::Ord,
     };
     Node::Atom(

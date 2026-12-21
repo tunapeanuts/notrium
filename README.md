@@ -19,7 +19,7 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 
 - **Plain files.** Notes are `.md` files in nested folders. notrium reads them recursively and writes them back in place, saving about two-thirds of a second after you stop typing.
 - **Vim-style editing.** Normal, insert and visual modes with the common motions and operators, `:` commands and undo. Lists, numbered lists, tasks and quotes continue onto the next line as they do in VS Code, and `Tab` indents a list item. In Normal mode, `Tab` opens the vault's folders and notes as a tree beside the page. `:table 3x4` puts in an empty table of three columns and four rows.
-- **A preview set like GitHub's.** Headings, lists, task lists, tables, alerts (`> [!NOTE]` and the rest), code blocks you can copy with one key, and TeX math laid out in terminal characters.
+- **A preview set like GitHub's.** Headings, lists, task lists, tables, alerts (`> [!NOTE]` and the rest), code blocks you can copy with one key, TeX math laid out in terminal characters with its letters in mathematical italic, and Mermaid diagrams (flowcharts, sequence, state, class and ER diagrams, and pie charts) drawn with box-drawing characters.
 - **Links and a town-shaped graph.** `[[Note]]` links and Markdown links such as `[text](Note.md)` connect notes. In the Graph, each group of linked notes becomes a building, Baroque, Gothic or Romanesque by how its links are shaped, and notes without links stand in the streets as people and objects. Enter a building to see its notes as its doorway, windows, statues and columns, with their links and backlinks beside it.
 - **Search.** Fuzzy search on titles, and substring search through every note's text.
 - **Daily calendar.** Show any folder as a month calendar. Notes named by date (`2026-06-15.md`) are marked on it, and choosing an empty day creates that day's note.
@@ -190,6 +190,8 @@ Delete it to return to the defaults.
 - The Vim emulation covers the common commands, not all of Vim.
 - Images are not shown.
 - Math is drawn with terminal characters, so complex formulas are simplified.
+- Math letters such as 𝑥 and ℝ need a font that has them; most terminals fall back to one.
+- Of Mermaid's diagrams, Gantt charts, mind maps and the other kinds are shown as code. Subgraphs are drawn as their boxes, without a frame round them.
 
 ## Contributing
 

@@ -22,21 +22,70 @@ pub(super) fn negate(text: &str) -> String {
     .to_owned()
 }
 
-/// Letters in the faces Unicode has whole: blackboard bold, script and
-/// fraktur capitals. Other faces keep the letters as they are.
-pub(super) fn restyle(face: &str, nodes: Vec<Node>) -> Vec<Node> {
-    let swap = |c: char| -> char {
-        let table: &[(char, char)] = match face {
-            "mathbb" => &[
-                ('C', 'ℂ'),
-                ('H', 'ℍ'),
-                ('N', 'ℕ'),
-                ('P', 'ℙ'),
-                ('Q', 'ℚ'),
-                ('R', 'ℝ'),
-                ('Z', 'ℤ'),
-            ],
-            "mathcal" | "mathscr" => &[
+/// A letter in mathematical italic, where Unicode has it.
+pub(super) fn italic(c: char) -> char {
+    face("mathit", c)
+}
+
+/// A letter taken back out of the mathematical faces, for the faces and
+/// scripts that start from the plain letter.
+pub(super) fn upright(c: char) -> char {
+    let code = u32::from(c);
+    if c == 'ℎ' {
+        return 'h';
+    }
+    // The Latin faces, 52 letters each from 𝐀 to 𝚣.
+    if (0x1D400..0x1D6A4).contains(&code) {
+        let at = (code - 0x1D400) % 52;
+        let base = if at < 26 { 'A' } else { 'a' };
+        return char::from_u32(u32::from(base) + at % 26).unwrap_or(c);
+    }
+    // The Greek faces, 58 letters each from 𝚨 to 𝟋.
+    if (0x1D6A8..0x1D7CA).contains(&code) {
+        let at = (code - 0x1D6A8) % 58;
+        return match at {
+            17 => Some('ϴ'),
+            0..=24 => char::from_u32(0x391 + at),
+            25 => Some('∇'),
+            26..=50 => char::from_u32(0x3B1 + at - 26),
+            _ => ['∂', 'ϵ', 'ϑ', 'ϰ', 'ϕ', 'ϱ', 'ϖ']
+                .get(at as usize - 51)
+                .copied(),
+        }
+        .unwrap_or(c);
+    }
+    // Digits, ten in each face from 𝟎 to 𝟿.
+    if (0x1D7CE..=0x1D7FF).contains(&code) {
+        return char::from_u32(u32::from('0') + (code - 0x1D7CE) % 10).unwrap_or(c);
+    }
+    c
+}
+
+/// Where a face starts its Latin letters, its digits and its Greek, and
+/// the letters it keeps elsewhere.
+type Face = (
+    Option<u32>,
+    Option<u32>,
+    Option<u32>,
+    &'static [(char, char)],
+);
+
+/// `c` in one of TeX's letter faces, where Unicode has it; otherwise as it
+/// is. Unicode leaves holes in some faces for letters it had already, such
+/// as ℝ and ℋ; those are filled from where they were.
+fn face(name: &str, c: char) -> char {
+    let c = upright(c);
+    // Where each face starts its capitals, small letters and digits, and
+    // the letters it takes from elsewhere.
+    let (latin, digits, greek, holes): Face = match name {
+        "mathbf" => (Some(0x1D400), Some(0x1D7CE), Some(0x1D6A8), &[]),
+        "mathit" | "mathnormal" => (Some(0x1D434), None, Some(0x1D6E2), &[('h', 'ℎ')]),
+        "boldsymbol" | "bm" => (Some(0x1D468), Some(0x1D7CE), Some(0x1D71C), &[]),
+        "mathcal" | "mathscr" => (
+            Some(0x1D49C),
+            None,
+            None,
+            &[
                 ('B', 'ℬ'),
                 ('E', 'ℰ'),
                 ('F', 'ℱ'),
@@ -45,20 +94,70 @@ pub(super) fn restyle(face: &str, nodes: Vec<Node>) -> Vec<Node> {
                 ('L', 'ℒ'),
                 ('M', 'ℳ'),
                 ('R', 'ℛ'),
+                ('e', 'ℯ'),
+                ('g', 'ℊ'),
+                ('o', 'ℴ'),
             ],
-            "mathfrak" => &[('C', 'ℭ'), ('H', 'ℌ'), ('I', 'ℑ'), ('R', 'ℜ'), ('Z', 'ℨ')],
-            _ => &[],
-        };
-        table
-            .iter()
-            .find(|(from, _)| *from == c)
-            .map_or(c, |(_, to)| *to)
+        ),
+        "mathfrak" => (
+            Some(0x1D504),
+            None,
+            None,
+            &[('C', 'ℭ'), ('H', 'ℌ'), ('I', 'ℑ'), ('R', 'ℜ'), ('Z', 'ℨ')],
+        ),
+        "mathbb" => (
+            Some(0x1D538),
+            Some(0x1D7D8),
+            None,
+            &[
+                ('C', 'ℂ'),
+                ('H', 'ℍ'),
+                ('N', 'ℕ'),
+                ('P', 'ℙ'),
+                ('Q', 'ℚ'),
+                ('R', 'ℝ'),
+                ('Z', 'ℤ'),
+            ],
+        ),
+        "mathsf" => (Some(0x1D5A0), Some(0x1D7E2), None, &[]),
+        "mathtt" => (Some(0x1D670), Some(0x1D7F6), None, &[]),
+        _ => (None, None, None, &[]),
     };
+    if let Some(&(_, to)) = holes.iter().find(|(from, _)| *from == c) {
+        return to;
+    }
+    let code = u32::from(c);
+    let set = match c {
+        'A'..='Z' => latin.map(|at| at + code - u32::from('A')),
+        'a'..='z' => latin.map(|at| at + 26 + code - u32::from('a')),
+        '0'..='9' => digits.map(|at| at + code - u32::from('0')),
+        'Α'..='Ω' => greek.map(|at| at + code - 0x391),
+        'α'..='ω' => greek.map(|at| at + 26 + code - 0x3B1),
+        'ϵ' | 'ϑ' | 'ϰ' | 'ϕ' | 'ϱ' | 'ϖ' => greek.map(|at| {
+            let after = ['ϵ', 'ϑ', 'ϰ', 'ϕ', 'ϱ', 'ϖ']
+                .iter()
+                .position(|&v| v == c)
+                .unwrap_or(0) as u32;
+            at + 52 + after
+        }),
+        _ => None,
+    };
+    set.and_then(char::from_u32).unwrap_or(c)
+}
+
+/// Letters set in the face `name` names: `\mathbb`, `\mathbf` and the rest.
+pub(super) fn restyle(name: &str, nodes: Vec<Node>) -> Vec<Node> {
     nodes
         .into_iter()
         .map(|node| match node {
-            Node::Atom(text, class) => Node::Atom(text.chars().map(swap).collect(), class),
-            Node::Group(inner) => Node::Group(restyle(face, inner)),
+            Node::Atom(text, class) => {
+                Node::Atom(text.chars().map(|c| face(name, c)).collect(), class)
+            }
+            Node::Group(inner) => Node::Group(restyle(name, inner)),
+            Node::Scripts(base, sub, sup) => {
+                let base = restyle(name, vec![*base]).pop().expect("one in, one out");
+                Node::Scripts(Box::new(base), sub, sup)
+            }
             other => other,
         })
         .collect()
@@ -299,7 +398,7 @@ pub(super) fn symbol(name: &str) -> Option<(&'static str, Class)> {
 }
 
 pub(super) fn superscript(c: char) -> Option<char> {
-    Some(match c {
+    Some(match upright(c) {
         '0' => '⁰',
         '1' => '¹',
         '2' => '²',
@@ -375,7 +474,7 @@ pub(super) fn superscript(c: char) -> Option<char> {
 }
 
 pub(super) fn subscript(c: char) -> Option<char> {
-    Some(match c {
+    Some(match upright(c) {
         '0' => '₀',
         '1' => '₁',
         '2' => '₂',

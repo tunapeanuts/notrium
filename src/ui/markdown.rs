@@ -12,6 +12,7 @@ use ratatui::{
 };
 
 use super::math;
+use super::mermaid::{self, Ink, Undrawn};
 use crate::theme::{GOLD, GRANITE, IVORY, MORTAR, NAVE, RUBRIC, SAND, SEA, SLATE, TAWNY, mix};
 
 /// Terracotta, for code.
@@ -683,6 +684,35 @@ fn display_math(tex: &str, measure: usize, out: &mut Vec<Line<'static>>) {
     out.push(Line::default());
 }
 
+/// A Mermaid diagram in its colours: in the middle of the measure if it
+/// fits there, from the margin if it needs more. A blank line after.
+fn diagram(figure: &mermaid::Figure, measure: usize, out: &mut Vec<Line<'static>>) {
+    let before = measure.saturating_sub(MARGIN).saturating_sub(figure.width) / 2;
+    for row in &figure.rows {
+        let mut line = vec![pad(), Span::raw(" ".repeat(before))];
+        line.extend(
+            row.iter()
+                .map(|(text, ink)| Span::styled(text.clone(), ink_style(*ink))),
+        );
+        out.push(Line::from(line));
+    }
+    out.push(Line::default());
+}
+
+/// How each part of a diagram is coloured: boxes in a cool grey-blue round
+/// words in the body's ink, the lines between them quieter, the words on
+/// the lines in sand, and marks in gold.
+fn ink_style(ink: Ink) -> Style {
+    match ink {
+        Ink::Blank => Style::new(),
+        Ink::Frame => Style::new().fg(mix(SLATE, IVORY, 0.25)),
+        Ink::Text => body(),
+        Ink::Line => Style::new().fg(GRANITE),
+        Ink::Label => Style::new().fg(SAND),
+        Ink::Accent => Style::new().fg(GOLD),
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Align {
     /// No colon in the delimiter: the header centred, the cells to the left.
@@ -866,11 +896,39 @@ pub fn typeset(lines: &[String], width: u16, copy: Option<usize>) -> Page {
                     i = end + 1;
                     continue;
                 }
+                // A ```mermaid block is drawn, as wide as the pane allows;
+                // one that cannot be stays code, its header saying why.
+                let mut language = fence_info(line).to_owned();
+                if !in_block && language == "mermaid" {
+                    let end = (i + 1..lines.len())
+                        .find(|&j| lines[j].trim_start().starts_with("```"))
+                        .unwrap_or(lines.len());
+                    let room = usize::from(width).saturating_sub(1 + MARGIN);
+                    match mermaid::draw(&lines[i + 1..end].join("\n"), room) {
+                        Ok(figure) => {
+                            gap(&mut out);
+                            for start in &mut starts[i..(end + 1).min(lines.len())] {
+                                *start = out.len();
+                            }
+                            diagram(&figure, measure, &mut out);
+                            i = end + 1;
+                            continue;
+                        }
+                        Err(Undrawn::Kind(kind)) => {
+                            language = format!("mermaid · {kind} is not drawn")
+                        }
+                        Err(Undrawn::Wide(wide)) => {
+                            language =
+                                format!("mermaid · needs {} columns to draw", wide + 1 + MARGIN);
+                        }
+                        Err(Undrawn::Empty) => {}
+                    }
+                }
                 in_block = !in_block;
                 if in_block {
                     gap(&mut out);
                     starts[i] = out.len();
-                    out.push(code_header(fence_info(line), measure, copy == Some(i)));
+                    out.push(code_header(&language, measure, copy == Some(i)));
                 } else {
                     out.push(code_line("", measure));
                 }
@@ -1229,20 +1287,50 @@ mod tests {
             ],
             60,
         );
-        assert!(out[0].contains("E\u{a0}=\u{a0}mc²"), "{out:#?}");
+        assert!(out[0].contains("𝐸\u{a0}=\u{a0}𝑚𝑐²"), "{out:#?}");
         assert!(out[0].contains("costs $5 and $10."), "{out:#?}");
         // The fraction stacked and centred, the source lines mapped to it.
         let bar = page.starts[2];
         assert_eq!(page.starts[2..5], [bar, bar, bar]);
-        assert_eq!(out[bar].trim(), "a");
+        assert_eq!(out[bar].trim(), "𝑎");
         assert_eq!(out[bar + 1].trim(), "───");
-        assert_eq!(out[bar + 2].trim(), "b");
+        assert_eq!(out[bar + 2].trim(), "𝑏");
         assert!(out[bar].starts_with("    "), "{out:#?}");
-        assert_eq!(out[page.starts[5]].trim(), "x²");
+        assert_eq!(out[page.starts[5]].trim(), "𝑥²");
         assert_eq!(out[page.starts[8]].trim(), "after");
         // In the editor every character stays.
         let source = "a $x^2$ b";
         assert_eq!(text(&source_line(source, false)), source);
+    }
+
+    #[test]
+    fn mermaid_is_drawn() {
+        let (out, page) = rows(
+            &[
+                "```mermaid",
+                "graph TD",
+                "  A --> B",
+                "```",
+                "after",
+                "",
+                "```mermaid",
+                "gantt",
+                "```",
+            ],
+            60,
+        );
+        // The diagram in place of the block, every source line mapped to it.
+        let top = page.starts[0];
+        assert_eq!(page.starts[0..4], [top; 4]);
+        assert_eq!(out[top].trim(), "┌───┐", "{out:#?}");
+        assert_eq!(out[top + 4].trim(), "▼", "{out:#?}");
+        assert_eq!(out[page.starts[4]].trim(), "after");
+        // What it cannot draw stays code, its header saying so.
+        assert!(
+            out[page.starts[6]].contains("mermaid · gantt is not drawn"),
+            "{out:#?}"
+        );
+        assert_eq!(out[page.starts[7]].trim(), "gantt");
     }
 
     #[test]
