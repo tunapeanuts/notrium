@@ -1,6 +1,6 @@
 [package]
 name = "notrium"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "A local-first Markdown editor for the terminal, drawn like old European architecture"
 rust-version = "1.88"
