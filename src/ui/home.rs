@@ -36,8 +36,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     .saturating_add(2);
     // On the bay the lists keep to about half the height, leaving the sky
     // above them and the water around them; they scroll when longer.
-    let scenic = area.height >= 20 && area.width >= 60;
-    let limit = if scenic {
+    let spacious = area.height >= 20 && area.width >= 60;
+    let limit = if spacious {
         (area.height * 11 / 20).max(8)
     } else {
         area.height.saturating_sub(2)
@@ -49,16 +49,12 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
         area.width.saturating_sub(4).min(50)
     };
 
-    // The bay fills the screen: the Mount stands in the sky, and the lists
-    // lie on the water a few rows below the horizon, so its reflection
-    // shows above them.
-    let panels = if scenic {
+    // Leave most of the free space above the lists for the panorama.
+    let panels = if spacious {
         let free = area.height - height;
-        let horizon = free * 11 / 20;
-        draw_panorama(frame, area, horizon, app);
         Rect::new(
             area.x + (area.width - width) / 2,
-            area.y + horizon + free * 6 / 20,
+            area.y + free * 17 / 20,
             width,
             height,
         )
@@ -83,7 +79,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) {
     }
 }
 
-pub(super) fn draw_panorama(frame: &mut Frame, area: Rect, horizon: u16, app: &App) {
+/// The landscape's geometry follows the terminal, independently of the panes.
+pub(super) fn draw_panorama(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    // The original Home composition left roughly a quarter of the screen
+    // above the horizon when its lists filled about half the body. Keep
+    // that framing in both modes, with enough sky for small landmarks.
+    let horizon = (area.height / 4).max(5);
     let clock = app.view.anim.clock;
     match app.view.theme {
         ThemeId::MontSaintMichel => bay::panorama(frame, area, horizon, clock),
