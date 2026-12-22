@@ -18,8 +18,6 @@ use std::{cell::RefCell, collections::HashMap, fs, io, path::Path};
 
 use ratatui::{Frame, buffer::Buffer, layout::Rect, style::Color};
 
-use crate::graph::Architecture;
-
 /// Everything a theme brings, taken from its file.
 pub struct Theme {
     /// What `--theme` and the vault's `.notrium/theme` call it.
@@ -31,8 +29,9 @@ pub struct Theme {
     /// What each of the stone colours the screens are drawn in becomes;
     /// a colour between them moves with the nearest. Empty keeps the stone.
     pub palette: &'static [(Color, Color)],
-    /// The buildings the Graph raises from the notes.
-    pub architecture: Architecture,
+    /// The ui the Graph's town is drawn in unless the vault chooses one:
+    /// the name of one of the uis in `graph_ui`.
+    pub ui: &'static str,
     /// The scene behind the Home screen, its horizon at the given row,
     /// moving with the clock.
     pub panorama: &'static Panorama,
@@ -359,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn every_theme_declares_its_mark_palette_and_architecture() {
+    fn every_theme_declares_its_mark_palette_and_ui() {
         for id in ThemeId::ALL {
             let theme = id.theme();
             let width = theme.mark[0].len();
@@ -375,11 +374,8 @@ mod tests {
                 id,
                 ThemeId::MidnightTokyo | ThemeId::MountFuji | ThemeId::Yozakura
             );
-            assert_eq!(
-                theme.architecture == Architecture::Japanese,
-                japan,
-                "{id:?}"
-            );
+            assert_eq!(theme.ui == "japanese", japan, "{id:?}");
+            assert!(crate::graph_ui::UiId::parse(theme.ui).is_some(), "{id:?}");
         }
     }
 

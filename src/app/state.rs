@@ -1,6 +1,6 @@
 //! Screen selection, navigation and animation state.
 
-use crate::{calendar, editor::Mode, theme::ThemeId};
+use crate::{calendar, editor::Mode, graph_ui::UiChoice, theme::ThemeId};
 use std::time::Instant;
 use time::Date;
 
@@ -83,6 +83,8 @@ pub(crate) struct ViewState {
     pub overlay: Option<Overlay>,
     pub preview: bool,
     pub theme: ThemeId,
+    /// The ui the Graph's town is drawn in: the theme's, or the vault's own.
+    pub ui: UiChoice,
     pub motion: bool,
     pub anim: Anim,
     pub status: String,
@@ -121,6 +123,7 @@ impl ViewState {
             overlay: None,
             preview: false,
             theme,
+            ui: UiChoice::default(),
             motion,
             anim: Anim {
                 clock: 0.0,

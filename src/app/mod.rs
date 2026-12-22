@@ -12,6 +12,7 @@ mod tests;
 use crate::{
     backup,
     editor::Editor,
+    graph_ui::{Ui, UiChoice},
     keymap::{KeyTables, Keymap},
     settings::Settings,
     theme::ThemeId,
@@ -52,15 +53,22 @@ impl App {
         } else {
             format!("{} Markdown notes  ·  local vault", vault.notes.len())
         };
+        let mut view = ViewState::new(status, theme, motion);
+        view.ui = UiChoice::load(&vault.root);
         Self {
             vault,
             editor,
             settings: settings.unwrap_or_default(),
             backup: backup.unwrap_or_default(),
-            view: ViewState::new(status, theme, motion),
+            view,
             keys: Keymap::with_user(&KeyTables::default()).0,
             caches: AppCaches::default(),
         }
+    }
+
+    /// The ui the Graph's town is drawn in.
+    pub(crate) fn graph_ui(&self) -> &'static Ui {
+        self.view.ui.ui(self.view.theme).ui()
     }
 
     pub(crate) fn set_status(&mut self, status: String) {

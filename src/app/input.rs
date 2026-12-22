@@ -394,6 +394,7 @@ impl App {
             KeyCode::Esc | KeyCode::Char('q') if inside => self.view.in_building = false,
             KeyCode::Char('2') => self.return_to_note(),
             KeyCode::Char('t') => self.cycle_theme(),
+            KeyCode::Char('u') => self.cycle_ui(),
             KeyCode::Char('1') => self.view.screen = Screen::Vestibule,
             KeyCode::Char('/') => self.start_search(),
             KeyCode::Char('n') => {

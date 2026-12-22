@@ -127,6 +127,12 @@ Graph は Vault を城壁に囲まれた町として描きます。
 建物の中では、いちばんリンクの多いメモが門に、リンクが 2 つ以上のメモが格子窓や窓に、道の行き止まりにあるメモが提灯になります。
 リンクのないメモは、礎石の上に立つ柱になります。
 
+Graph で `u` を押すと、どのテーマでも町の建て方を切り替えられます。
+テーマに合わせた建て方から、ヨーロッパ風、日本風の順に切り替わり、またテーマに合わせた建て方に戻ります。
+選んだ建て方は Vault に保存されます。
+`--ui european`、`--ui japanese`、`--ui theme` を付けると、その起動のあいだだけ指定できます。
+建て方はそれぞれ 1 つの ui で、テーマが [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery) の `themes/` にある Rust ファイルであるのと同じく、[`ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui) にある Rust ファイルです。
+
 ## インストール
 
 Rust 1.88 以降と、24 ビットカラーに対応したターミナルが必要です。
@@ -153,6 +159,7 @@ cargo install --locked --path .
 ```bash
 notrium ~/notes                   # メモのフォルダを開く。なければ作る
 notrium ~/notes --theme venice    # 上のテーマのどれかで起動する
+notrium ~/notes --ui japanese     # Graph の町を日本風の建築で建てる
 notrium ~/notes --no-motion       # 動きを止める
 ```
 
@@ -166,7 +173,7 @@ Home で `f` を押すと、景色とアニメーションを全画面で鑑賞�
 | Editor のノーマルモード | `i` `a` `I` `A` `o` `O` 入力を始める、`h` `j` `k` `l` `w` `b` `e` `0` `^` `$` `gg` `G` 移動、`x` `dd` `D` `C` `J` 編集、`v` 選択、`u` Undo、`yy` 行をコピー、`yc` コードブロックをコピー、`Tab` フォルダとメモのツリー |
 | Editor のどのモードでも | `Esc` ノーマルモード、`Ctrl+A` `Ctrl+E` 行頭と行末、`Ctrl+S` 保存、`Ctrl+P` プレビュー、`Ctrl+O` Home、`Ctrl+G` Graph、`Ctrl+B` このメモの建物に戻る、`Ctrl+N` 新しいメモ |
 | Editor のコマンド | `:w` 保存、`:q` Home、`:wq` 保存して終了、`:delete` メモを削除、`:graph` Graph、`:b` このメモの建物、`:table 3x4` 空の表、`:backup` Git バックアップ |
-| Graph | `h` `j` `k` `l` か矢印キーで選ぶ、`H` `J` `K` `L` 建物だけを選ぶ、`Tab` 次の建物、`Enter` 建物に入る、またはメモを開く、`Esc` 外に出る |
+| Graph | `h` `j` `k` `l` か矢印キーで選ぶ、`H` `J` `K` `L` 建物だけを選ぶ、`Tab` 次の建物、`Enter` 建物に入る、またはメモを開く、`Esc` 外に出る、`u` 町の ui |
 | メモのツリー | `j` `k` 選ぶ、`Enter` メモを開く、またはフォルダを開閉する、`h` `l` フォルダを閉じる、開く（`h` は親フォルダへも戻る）、`Tab` か `Esc` で閉じる |
 | カレンダー | `h` `l` 前日と翌日、`j` `k` 前週と翌週、`[` `]` 前月と翌月、`T` 今日、`Enter` その日のメモを開く（なければ作る）、`c` メモの一覧に戻す |
 

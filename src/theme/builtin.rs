@@ -8,7 +8,6 @@ use std::sync::LazyLock;
 use ratatui::{Frame, buffer::Buffer, layout::Rect, style::Color, widgets::Widget};
 
 use super::{STONE, Theme, keep_painted, keep_painted_colors};
-use crate::graph::Architecture;
 
 /// The theme files, as `build.rs` declares them. What only the gallery
 /// reads, such as their tags, goes unused here.
@@ -36,7 +35,7 @@ macro_rules! built_in {
                 name: $name,
                 mark: files::$file::MARK,
                 palette: palette(&files::$file::PALETTE),
-                architecture: architecture(files::$file::ARCHITECTURE),
+                ui: files::$file::ARCHITECTURE,
                 panorama: &panorama,
                 page: &page,
             }
@@ -60,13 +59,6 @@ fn palette(colors: &[Color; 13]) -> &'static [(Color, Color)] {
         return &[];
     }
     Box::leak(STONE.iter().copied().zip(colors.iter().copied()).collect())
-}
-
-fn architecture(name: &str) -> Architecture {
-    match name {
-        "japanese" => Architecture::Japanese,
-        _ => Architecture::European,
-    }
 }
 
 /// Draws a theme's view over the whole area, in colours the palette leaves
