@@ -6,6 +6,7 @@ A theme of your own is one Rust file: a scene for the Home screen, drawn with [R
 notrium brings both crates, so the file needs no `Cargo.toml` and no `main`.
 [themes/moonlit-bay.rs](themes/moonlit-bay.rs) is a whole theme to start from.
 yozakura-gallery holds more themes, a guide to [making a theme](https://github.com/tunapeanuts/yozakura-gallery/blob/main/docs/making-themes.md), and an app to search and watch them.
+The themes notrium comes with are files of the same kind: notrium takes them from yozakura-gallery's [`themes/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/themes) when it is built.
 
 To use a theme, put its file in `~/.config/notrium/themes/` (the `themes` folder beside `config.toml`) and start notrium.
 The file's name without `.rs` is the theme's name, in letters, digits and hyphens, and not the name of a theme notrium comes with.
@@ -31,7 +32,7 @@ The items need not be `pub`.
 The scene behind the Home screen, and behind the full-screen view that `f` opens.
 It is `width` pixels across and `rows` down, two pixels to a row of the screen, one above the other, as `Pixels` draws them.
 `horizon` is the pixel row where notrium would have the horizon: about a quarter of the way down, so that the lists lie on the water or the ground below it.
-`seconds` runs on while the scene moves, and stands still with `--no-motion`.
+`seconds` starts at the time of day notrium started at, in seconds since midnight, as the clock on Edinburgh's tower reads it; it runs on while the scene moves, and stands still with `--no-motion`.
 
 notrium asks for the scene about twenty times a second while it moves, so keep it quick.
 The scene keeps its own colours: the palette is not applied to it.
