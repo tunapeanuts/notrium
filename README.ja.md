@@ -234,13 +234,14 @@ Vim の `/` と同じように、語を入力するとこのメモの中でそ�
 自分のテーマは 1 つの Rust のファイルで、`config.toml` と同じフォルダの `themes` フォルダ（`~/.config/notrium/themes/`）に置きます。
 notrium は起動するときに、そこにあるファイルを手元の Rust でビルドして読み込みます。
 読み込んだテーマには、`t` や `Ctrl+T` で上のテーマの後に切り替わります。
-最初のビルドには 1 分ほどかかることがあり、Ratatui と yozakura-terminal を取得するためにネットワークが必要です。
+最初のビルドには 1 分ほどかかることがあり、Ratatui と yozakura-gallery を取得するためにネットワークが必要です。
 2 回目からは、ファイルが変わったときだけビルドし直します。
 ファイル名から `.rs` を除いたものがテーマの名前で、`--theme` にもこの名前を渡せます。
 ビルドできなかったファイルがあると、ステータス行にその旨と、コンパイラのエラーを書いたログの場所が出ます。
 
 テーマを書くときは、[docs/themes/moonlit-bay.rs](docs/themes/moonlit-bay.rs) を元にできます。
 テーマのファイルに書けるものは [docs/themes.ja.md](docs/themes.ja.md) にまとめてあります。
+ほかのテーマや、テーマを探して眺めるアプリは [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery) にあります。
 テーマはプログラムで、Vim のプラグインと同じく notrium と同じ権限で動くので、信頼できるものだけを入れてください。
 
 ### Obsidian の Vault
