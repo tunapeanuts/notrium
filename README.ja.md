@@ -128,10 +128,11 @@ Graph は Vault を城壁に囲まれた町として描きます。
 リンクのないメモは、礎石の上に立つ柱になります。
 
 Graph で `u` を押すと、どのテーマでも町の建て方を切り替えられます。
-テーマに合わせた建て方から、ヨーロッパ風、日本風の順に切り替わり、またテーマに合わせた建て方に戻ります。
+テーマに合わせた建て方から、ヨーロッパ風、日本風、自分の ui の順に切り替わり、またテーマに合わせた建て方に戻ります。
 選んだ建て方は Vault に保存されます。
-`--ui european`、`--ui japanese`、`--ui theme` を付けると、その起動のあいだだけ指定できます。
+`--ui european`、`--ui japanese`、`--ui theme` か、自分の ui の名前を付けると、その起動のあいだだけ指定できます。
 建て方はそれぞれ 1 つの ui で、テーマが [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery) の `themes/` にある Rust ファイルであるのと同じく、[`ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui) にある Rust ファイルです。
+自分の ui を足すこともできます（[自分の ui を足す](#自分の-ui-を足す)）。
 
 ## インストール
 
@@ -251,6 +252,20 @@ notrium は起動するときに、そこにあるファイルを手元の Rust 
 ほかのテーマや、テーマを探して眺めるアプリは [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery) にあります。
 テーマはプログラムで、Vim のプラグインと同じく notrium と同じ権限で動くので、信頼できるものだけを入れてください。
 
+### 自分の ui を足す
+
+自分の ui（Graph の町の見た目）は 1 つの Rust のファイルで、`config.toml` と同じフォルダの `ui` フォルダ（`~/.config/notrium/ui/`）に置きます。
+notrium は、自分のテーマと同じようにこれをビルドして読み込みます。
+Graph で `u` を押すと、ヨーロッパ風と日本風の後にこの ui に切り替わります。
+ファイル名から `.rs` を除いたものが ui の名前で、`--ui` にもこの名前を渡せます。
+テーマの `ARCHITECTURE` でも、この名前を指定できます。
+ビルドできなかったファイルがあると、ステータス行にその旨と、コンパイラのエラーを書いたログの場所が出ます。
+描いている途中で ui が panic すると、ステータス行にその場所が出て、町はヨーロッパ風で描かれます。
+
+ui を書くときは、yozakura-gallery の [`european.rs`](https://github.com/tunapeanuts/yozakura-gallery/blob/main/ui/european.rs) か [`japanese.rs`](https://github.com/tunapeanuts/yozakura-gallery/blob/main/ui/japanese.rs) を元にできます。
+ui のファイルに書くものは、yozakura-gallery の [ui の作り方](https://github.com/tunapeanuts/yozakura-gallery/blob/main/docs/making-ui.ja.md) にまとめてあります。
+ui もプログラムなので、信頼できるものだけを入れてください。
+
 ### Obsidian の Vault
 
 Obsidian の Vault は、そのフォルダを指定すれば直接開けます。
@@ -286,7 +301,7 @@ Vault がすでに Git リポジトリなら、その履歴を引き継ぎます
 ### notrium が Vault に書き込むもの
 
 notrium は、メモのほかに Vault の中に `.notrium/` フォルダを作ります。
-ここには、テーマ、カレンダーで表示するフォルダ、バックアップの設定、まだコミットしていない保存の記録が入ります。
+ここには、テーマ、選んだ Graph の ui、カレンダーで表示するフォルダ、バックアップの設定、まだコミットしていない保存の記録が入ります。
 このフォルダを消すと、設定は初期状態に戻ります。
 
 ## 制約
