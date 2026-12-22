@@ -414,6 +414,7 @@ fn help_rows(app: &App) -> Vec<(&'static str, String, &'static str)> {
                 ("Tab", "the next building, the largest first"),
                 ("g  G", "the first building · the last (inside: piece)"),
                 ("Esc", "out to the town plan · back where you came from"),
+                ("u", "switch the town's ui · the theme's, then each"),
                 ("2  1", "back to the note being written · home"),
             ]),
         ),

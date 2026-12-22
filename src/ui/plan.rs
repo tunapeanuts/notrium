@@ -1,10 +1,10 @@
 //! The Graph screen's town plan: the vault seen from above, as old town
 //! plans drew a town, every building a small elevation standing where it
-//! stands. Each is a miniature of the building its notes raise (spire and
-//! gables for Gothic, dome and wings for Baroque, low gable and squat tower
-//! for Romanesque; or in Japanese style architecture, a castle in tiers on
-//! its stone base, a hall under a great roof, a house under a long one),
-//! larger the more notes it holds, its name beneath it.
+//! stands. Each is a miniature of the building its notes raise, as the ui
+//! draws it (spire and gables for Gothic, dome and wings for Baroque, low
+//! gable and squat tower for Romanesque; or in Japanese style architecture,
+//! a castle in tiers on its stone base, a hall under a great roof, a house
+//! under a long one), larger the more notes it holds, its name beneath it.
 //! Where notes in two buildings link, a footpath of dots runs between their
 //! doors. Notes with no links are the figures in the open ground between:
 //! townsfolk mostly, and trees, lamps, stalls, benches, wells, each folder's
@@ -14,10 +14,8 @@
 
 use std::collections::HashSet;
 
-mod art;
 mod layout;
 
-use art::{figure_art, icon};
 use layout::{Laid, MARGIN, lay};
 
 use ratatui::{Frame, layout::Rect, style::Style};
@@ -25,11 +23,12 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{braille::Braille, truncate};
 use crate::{
-    graph::{self, Architecture, Building, NAME, Town},
+    graph::{self, Building, NAME, Town},
+    graph_ui::{self, Ui},
     theme::{GOLD, GRANITE, IVORY, MORTAR, NAVE, SAND, TAWNY, mix},
 };
 
-/// Draws the plan in `inner`, built in `architecture`: the whole town if
+/// Draws the plan in `inner`, in the ui `ui`: the whole town if
 /// it fits there, drawn smaller as it must, or else the camera on the
 /// chosen building or figure, gliding over from `from` while `glide` runs
 /// to 1. The chosen one gilds as it does. Returns where the chosen one's
@@ -37,7 +36,7 @@ use crate::{
 pub fn draw(
     frame: &mut Frame,
     inner: Rect,
-    (town, architecture): (&Town, Architecture),
+    (town, ui): (&Town, &Ui),
     names: &[String],
     chosen: usize,
     from: Option<usize>,
@@ -106,9 +105,9 @@ pub fn draw(
         .map(|(building, &(x, y))| {
             let (x, y) = (x + offset.0, y + offset.1);
             let art = if building.style.is_none() {
-                figure_art(building, small, architecture)
+                figure_art(building, small, ui)
             } else {
-                icon(building, largest, architecture)
+                icon(building, largest, ui)
             };
             let left = if building.style.is_none() {
                 2 * x + 1 - art[0].len() as i32 / 2 - i32::from(small.is_none())
@@ -296,12 +295,12 @@ pub fn draw(
 pub fn approach(
     frame: &mut Frame,
     inner: Rect,
-    (building, architecture): (&Building, Architecture),
+    (building, ui): (&Building, &Ui),
     (from, to): (Rect, Rect),
     t: f32,
     color: ratatui::style::Color,
 ) {
-    let art = icon(building, 3, architecture);
+    let art = icon(building, 3, ui);
     let (w, h) = (art[0].len() as f64, art.len() as f64);
     let t = f64::from(t.clamp(0.0, 1.0));
     let lerp = |a: f64, b: f64| a + (b - a) * t;
@@ -357,6 +356,37 @@ pub fn approach(
         }
     }
     canvas.render(frame.buffer_mut());
+}
+
+/// The figure a note with no links is drawn as, from the ui's street: the
+/// same for the same note each time, a cell's worth of it if `small`, and
+/// but a stroke if very small.
+fn figure_art(building: &Building, small: Option<bool>, ui: &Ui) -> &'static [&'static str] {
+    let mixed = (building.hub as u64 ^ 0x5eed).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40;
+    let street = ui.street;
+    let Some(&(full, cell)) = street.get(mixed as usize % street.len().max(1)) else {
+        return &["#", "#"];
+    };
+    match small {
+        None => full,
+        Some(false) => cell,
+        Some(true) => &["#", "#"],
+    }
+}
+
+/// The miniature a building is drawn as on the plan, by its style and how
+/// many notes it holds, no larger than the `largest` of the four sizes; a
+/// figure's, as it grows into its column.
+fn icon(building: &Building, largest: usize, ui: &Ui) -> &'static [&'static str] {
+    let notes = building.notes.len();
+    let tier = match notes {
+        0..=2 => 0,
+        3..=7 => 1,
+        8..=16 => 2,
+        _ => 3,
+    }
+    .min(largest);
+    (ui.miniature)(building.style.map(graph_ui::kind), notes, tier)
 }
 
 /// A footpath of every other dot from dot `a` to dot `b`, leaving out the

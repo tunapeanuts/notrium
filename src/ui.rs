@@ -9,7 +9,6 @@ mod home;
 pub(crate) mod markdown;
 mod math;
 mod mermaid;
-mod ornament;
 mod overlay;
 mod plan;
 pub(crate) mod write;

@@ -6,10 +6,12 @@
 //! onward are windows, a note at the end of a path is a statue in a niche,
 //! and a note with no links stands as a column. A building is Baroque when
 //! its notes gather round a hub, Gothic when they run in chains, Romanesque
-//! otherwise; in Japanese style architecture, as the themes of Japan build,
-//! it is a hall, a castle or a house, with a gate, lattice windows and
-//! lanterns. The chosen note is gilded and the notes it links with are lit;
-//! beside the town, the chosen building or note in detail.
+//! otherwise. These are the European names: the town is drawn, and its
+//! buildings and pieces named, by the ui the vault or its theme chooses
+//! (see `graph_ui`), and in Japanese style architecture a building is a
+//! hall, a castle or a house, with a gate, lattice windows and lanterns.
+//! The chosen note is gilded and the notes it links with are lit; beside
+//! the town, the chosen building or note in detail.
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,22 +20,19 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, Paragraph, Wrap},
+    widgets::{Block, Paragraph, Widget, Wrap},
 };
 use unicode_width::UnicodeWidthStr;
-
-use super::{
-    Scene,
-    braille::Braille,
-    chips,
-    facade::Facade,
-    mark_line,
-    ornament::{self, CROWN_ROWS, Ink, Pen, Piece, SPAN},
-    plan, spaced, truncate,
+use yozakura_gallery::{
+    Braille as Dots,
+    town::{BAY, CROWN, Ink, Pen, Piece},
 };
+
+use super::{Scene, chips, facade::Facade, mark_line, plan, spaced, truncate};
 use crate::{
     App, BACK_MS, ENTER_MS, SELECT_MS,
-    graph::{self, Architecture, Ornament, Style as Manner, Town},
+    graph::{self, Ornament, Style as Manner, Town},
+    graph_ui::{self, Ui},
     theme::{
         GOLD, GRANITE, IVORY, MORTAR, NAVE, SEA, SHADOW, SLATE, TAWNY, ease_in_out, ease_out_cubic,
         mix,
@@ -42,7 +41,9 @@ use crate::{
 };
 
 /// Rows a storey takes.
-const STOREY_ROWS: i32 = SPAN / 4;
+const STOREY_ROWS: i32 = BAY / 4;
+/// Rows above the top storey for a building's crown.
+const CROWN_ROWS: i32 = CROWN / 4;
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
     let front = Facade::new(area);
@@ -75,7 +76,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
         return storeys;
     }
     let town = app.town_for(storeys);
-    let architecture = app.view.theme.theme().architecture;
+    let ui = app.graph_ui();
     let names = names(app, &town);
     let selected = app.view.selected.min(notes - 1);
     let chosen = town.places[selected].building;
@@ -141,7 +142,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
             plan::approach(
                 frame,
                 inner,
-                (building, architecture),
+                (building, ui),
                 (front_at, front_at),
                 1.0,
                 fading,
@@ -151,7 +152,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
             front.foot(
                 frame.buffer_mut(),
                 field,
-                building_legend(&town, architecture, chosen, field.width),
+                building_legend(&town, ui, chosen, field.width),
             );
         }
     } else {
@@ -159,15 +160,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
         let from = (moving && app.view.anim.prev_selected < notes)
             .then(|| town.places[app.view.anim.prev_selected].building)
             .filter(|&from| from != chosen);
-        let spot = plan::draw(
-            frame,
-            inner,
-            (&town, architecture),
-            &names,
-            chosen,
-            from,
-            glide,
-        );
+        let spot = plan::draw(frame, inner, (&town, ui), &names, chosen, from, glide);
         if returning < 1.0 {
             sink(
                 frame.buffer_mut(),
@@ -180,14 +173,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App, scene: &Scene) -> usize {
             let t = ease_in_out(depth / CLOSING);
             sink(frame.buffer_mut(), inner, 0.9 * t);
             let building = &town.buildings[chosen];
-            plan::approach(
-                frame,
-                inner,
-                (building, architecture),
-                (spot, front_at),
-                t,
-                gold,
-            );
+            plan::approach(frame, inner, (building, ui), (spot, front_at), t, gold);
         }
         if field.width >= 50 {
             front.foot(frame.buffer_mut(), field, plan_legend(&town, field.width));
@@ -326,12 +312,7 @@ fn plan_legend(town: &Town, width: u16) -> Vec<Span<'static>> {
 }
 
 /// What the colours mean, and what the building is.
-fn building_legend(
-    town: &Town,
-    architecture: Architecture,
-    chosen: usize,
-    width: u16,
-) -> Vec<Span<'static>> {
+fn building_legend(town: &Town, ui: &Ui, chosen: usize, width: u16) -> Vec<Span<'static>> {
     let quiet = Style::new().fg(GRANITE);
     let mut spans = vec![
         Span::styled("■", Style::new().fg(GOLD)),
@@ -347,7 +328,7 @@ fn building_legend(
     let kind = match building.style {
         Some(manner) => format!(
             "{} · {count} note{}",
-            architecture.style(manner),
+            ui.kind_name(manner),
             if count == 1 { "" } else { "s" }
         ),
         None => "A note alone".to_string(),
@@ -412,7 +393,7 @@ fn draw_building(
     let offset = (from + (camera(selected) - from) * f64::from(glide)).round() as i32;
 
     let ground = rows - 2;
-    let mut canvas = Braille::new(inner);
+    let mut canvas = Dots::new(inner.width, inner.height);
     canvas.line(
         (0, 4 * ground),
         (2 * view - 1, 4 * ground),
@@ -427,20 +408,21 @@ fn draw_building(
             mix(GRANITE, IVORY, 0.2)
         }
     };
-    let architecture = app.view.theme.theme().architecture;
+    let ui = app.graph_ui();
     let mut pen = Pen::new(&mut canvas, 2 * offset, 4 * ground - 1);
     match building.style {
         None => {
             for (i, &note) in building.notes.iter().enumerate() {
-                ornament::column(&mut pen, architecture, i, note, color_of(note));
+                (ui.alone)(&mut pen, i, note, color_of(note));
             }
         }
         Some(manner) => {
+            let kind = graph_ui::kind(manner);
             let ink = Ink {
                 frame: mix(MORTAR, TAWNY, 0.6),
                 faint: mix(MORTAR, NAVE, 0.3),
             };
-            ornament::frame(&mut pen, architecture, manner, &building.heights, &ink);
+            (ui.frame)(&mut pen, kind, &building.heights, &ink);
             let standing: HashMap<(usize, usize), usize> = building
                 .notes
                 .iter()
@@ -452,7 +434,7 @@ fn draw_building(
             for (bay, &height) in building.heights.iter().enumerate() {
                 for storey in 0..height {
                     let piece = standing.get(&(bay, storey)).map(|&note| Piece {
-                        ornament: town.places[note].ornament,
+                        part: graph_ui::part(town.places[note].ornament),
                         color: color_of(note),
                         depth: if note == selected {
                             mix(SHADOW, GOLD, 0.12 * gilding)
@@ -460,19 +442,12 @@ fn draw_building(
                             SHADOW
                         },
                     });
-                    ornament::piece(
-                        &mut pen,
-                        architecture,
-                        manner,
-                        (bay, storey),
-                        piece.as_ref(),
-                        ink.faint,
-                    );
+                    (ui.piece)(&mut pen, kind, (bay, storey), piece.as_ref(), &ink);
                 }
             }
         }
     }
-    canvas.render(frame.buffer_mut());
+    canvas.render(inner, frame.buffer_mut());
 
     // The chosen note's name, beneath its piece.
     let buf = frame.buffer_mut();
@@ -495,7 +470,7 @@ fn draw_building(
     let tallest = building.heights.iter().copied().max().unwrap_or(1) as i32;
     if ground - tallest * STOREY_ROWS - CROWN_ROWS >= 1 {
         let style = Style::new().fg(mix(MORTAR, GRANITE, 0.5));
-        let piece = |ornament| architecture.ornament(ornament).to_lowercase();
+        let piece = |ornament| ui.part_name(ornament).to_lowercase();
         let short = format!(
             "{} = most linked · {} = 2+ links · {} = 1 link · {} = none",
             piece(Ornament::Portal),
@@ -505,8 +480,8 @@ fn draw_building(
         );
         let long = format!(
             "{short}   ·   round a hub: {} · in chains: {}",
-            architecture.style(Manner::Baroque),
-            architecture.style(Manner::Gothic),
+            ui.kind_name(Manner::Baroque),
+            ui.kind_name(Manner::Gothic),
         );
         for caption in [long, short] {
             if caption.width() + 2 <= usize::from(inner.width) {
@@ -545,7 +520,7 @@ fn draw_survey(frame: &mut Frame, inner: Rect, app: &App, town: &Town, names: &[
     let plural = if count == 1 { "" } else { "s" };
     let (kind, what) = match building.style {
         Some(manner) => (
-            app.view.theme.theme().architecture.style(manner),
+            app.graph_ui().kind_name(manner),
             format!(" · {count} note{plural}"),
         ),
         None => {
@@ -669,7 +644,7 @@ fn draw_chamber(frame: &mut Frame, inner: Rect, app: &App, town: &Town, names: &
             Some(_) => format!(" in {}", names[place.building]),
             None => " · alone; a link builds it in".to_string(),
         };
-        let name = app.view.theme.theme().architecture.ornament(place.ornament);
+        let name = app.graph_ui().part_name(place.ornament);
         lines.push(Line::from(vec![
             Span::styled(name, Style::new().fg(TAWNY)),
             Span::styled(

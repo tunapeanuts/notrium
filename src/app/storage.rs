@@ -2,7 +2,7 @@
 
 use std::{io, path::PathBuf, time::Instant};
 
-use crate::{App, backup, settings};
+use crate::{App, backup, graph_ui::UiChoice, settings};
 
 impl App {
     pub(crate) fn cycle_theme(&mut self) {
@@ -13,6 +13,20 @@ impl App {
                 "Theme: {} (could not save: {error})",
                 self.view.theme.name()
             )),
+        }
+    }
+
+    /// The Graph's next ui: the theme's, then each ui in turn.
+    pub(crate) fn cycle_ui(&mut self) {
+        self.view.ui = self.view.ui.next();
+        let ui = self.graph_ui().name;
+        let named = match self.view.ui {
+            UiChoice::Theme => format!("Graph ui: as the theme ({ui})"),
+            UiChoice::Chosen(_) => format!("Graph ui: {ui}"),
+        };
+        match self.view.ui.save(&self.vault.root) {
+            Ok(()) => self.set_status(named),
+            Err(error) => self.set_status(format!("{named} (could not save: {error})")),
         }
     }
 

@@ -6,6 +6,7 @@ mod config;
 mod editor;
 mod fx;
 mod graph;
+mod graph_ui;
 mod keymap;
 mod migration;
 mod settings;
@@ -18,11 +19,12 @@ pub(crate) use app::{
     SELECT_MS, Screen,
 };
 pub(crate) use editor::{Editor, Mode};
+use graph_ui::UiChoice;
 use std::{env, io, path::PathBuf, process::ExitCode};
 use theme::ThemeId;
 use vault::Vault;
 
-const USAGE: &str = "Usage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura|YOUR_THEME]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
+const USAGE: &str = "Usage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura|YOUR_THEME] [--ui european|japanese|theme]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
 
 fn main() -> ExitCode {
     match run() {
@@ -70,11 +72,12 @@ fn run() -> io::Result<()> {
     let mut motion = true;
     let mut vault_path = None;
     let mut theme_name = None;
+    let mut ui_name = None;
     let mut args = arguments.into_iter();
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             println!(
-                "notrium {}\n\n{USAGE}\n\nOpen a local folder of Markdown notes; it is created if missing. Set default_vault in config.toml to omit VAULT_DIR. A theme of your own is a .rs file in the themes folder beside config.toml. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes.",
+                "notrium {}\n\n{USAGE}\n\nOpen a local folder of Markdown notes; it is created if missing. Set default_vault in config.toml to omit VAULT_DIR. A theme of your own is a .rs file in the themes folder beside config.toml. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes, and u on the Graph switches the ui its town is drawn in.",
                 env!("CARGO_PKG_VERSION")
             );
             return Ok(());
@@ -91,6 +94,14 @@ fn run() -> io::Result<()> {
                 )
             })?;
             theme_name = Some(value.to_string_lossy().into_owned());
+        } else if arg == "--ui" {
+            let value = args.next().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "--ui needs european, japanese, or theme for the theme's",
+                )
+            })?;
+            ui_name = Some(value.to_string_lossy().into_owned());
         } else if arg.to_string_lossy().starts_with('-') {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -130,6 +141,15 @@ fn run() -> io::Result<()> {
         })?),
         None => None,
     };
+    let ui_override = match ui_name {
+        Some(name) => Some(UiChoice::parse(&name).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Unknown ui; use european, japanese, or theme for the theme's",
+            )
+        })?),
+        None => None,
+    };
     let vault = Vault::open(vault_path)?;
     let mut app = App::new(vault, motion);
     app.keys = keys;
@@ -142,6 +162,9 @@ fn run() -> io::Result<()> {
     }
     if let Some(theme) = theme_override {
         app.view.theme = theme;
+    }
+    if let Some(ui) = ui_override {
+        app.view.ui = ui;
     }
     app.view.anim.clock = seconds_since_midnight();
     ratatui::run(|terminal| app.run(terminal))

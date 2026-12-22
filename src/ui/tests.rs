@@ -339,7 +339,7 @@ fn the_town_renders_as_a_plan_and_close_up_at_every_size() {
 }
 
 #[test]
-fn the_town_is_named_in_the_architecture_of_its_theme() {
+fn the_town_is_named_in_the_ui_of_its_theme_or_the_vault() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo-vault");
     let mut app = App::new(Vault::open(root).unwrap(), false);
     app.view.screen = Screen::Cloister;
@@ -349,27 +349,39 @@ fn the_town_is_named_in_the_architecture_of_its_theme() {
     let style = building.style.unwrap();
     app.view.selected = building.hub;
     app.view.anim.prev_selected = building.hub;
-    for theme in [
-        crate::theme::ThemeId::MontSaintMichel,
-        crate::theme::ThemeId::Yozakura,
+    use crate::{
+        graph_ui::{UiChoice, UiId},
+        theme::ThemeId,
+    };
+    for (theme, choice, drawn) in [
+        (ThemeId::MontSaintMichel, UiChoice::Theme, UiId::European),
+        (ThemeId::Yozakura, UiChoice::Theme, UiId::Japanese),
+        (
+            ThemeId::MontSaintMichel,
+            UiChoice::Chosen(UiId::Japanese),
+            UiId::Japanese,
+        ),
+        (
+            ThemeId::Yozakura,
+            UiChoice::Chosen(UiId::European),
+            UiId::European,
+        ),
     ] {
         app.view.theme = theme;
-        let architecture = theme.theme().architecture;
+        app.view.ui = choice;
+        let ui = drawn.ui();
+        assert_eq!(app.graph_ui().name, ui.name);
         let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
         terminal.draw(|frame| draw(frame, &app)).unwrap();
         let snapshot = snapshot(&terminal);
         // The legend names the building, and the details the hub's piece.
-        let kind = format!(
-            "{} · {} notes",
-            architecture.style(style),
-            building.notes.len()
+        let kind = format!("{} · {} notes", ui.kind_name(style), building.notes.len());
+        let piece = format!("{} in", ui.part_name(crate::graph::Ornament::Portal));
+        assert!(snapshot.contains(&kind), "{theme:?} {choice:?}\n{snapshot}");
+        assert!(
+            snapshot.contains(&piece),
+            "{theme:?} {choice:?}\n{snapshot}"
         );
-        let piece = format!(
-            "{} in",
-            architecture.ornament(crate::graph::Ornament::Portal)
-        );
-        assert!(snapshot.contains(&kind), "{theme:?}\n{snapshot}");
-        assert!(snapshot.contains(&piece), "{theme:?}\n{snapshot}");
     }
 }
 
