@@ -1,6 +1,6 @@
 //! A small Braille canvas: dots over a rectangle of cells, one colour to a
-//! cell, with a ground colour for cells in shadow. The home screen draws its
-//! cathedral on it and the Graph screen its town.
+//! cell. The Graph screen draws its town plan on it; the buildings close up
+//! are drawn by the ui, on yozakura-gallery's own.
 
 use ratatui::{buffer::Buffer, layout::Rect, style::Color};
 
@@ -14,7 +14,6 @@ pub struct Braille {
     area: Rect,
     bits: Vec<u8>,
     fg: Vec<Option<Color>>,
-    bg: Vec<Option<Color>>,
 }
 
 impl Braille {
@@ -24,7 +23,6 @@ impl Braille {
             area,
             bits: vec![0; cells],
             fg: vec![None; cells],
-            bg: vec![None; cells],
         }
     }
 
@@ -63,36 +61,17 @@ impl Braille {
         }
     }
 
-    /// Darkens a cell's ground, as for the depth of an opening.
-    pub fn shade(&mut self, x: i32, y: i32, color: Color) {
-        if let Some(i) = self.index(x, y) {
-            self.bg[i] = Some(color);
-        }
-    }
-
     pub fn render(&self, buf: &mut Buffer) {
-        for (i, (&bits, (&fg, &bg))) in self
-            .bits
-            .iter()
-            .zip(self.fg.iter().zip(&self.bg))
-            .enumerate()
-        {
-            if bits == 0 && bg.is_none() {
+        for (i, (&bits, &fg)) in self.bits.iter().zip(&self.fg).enumerate() {
+            if bits == 0 {
                 continue;
             }
             let x = self.area.x + (i % usize::from(self.area.width)) as u16;
             let y = self.area.y + (i / usize::from(self.area.width)) as u16;
             let cell = &mut buf[(x, y)];
-            if bits != 0 {
-                cell.set_char(char::from_u32(0x2800 + u32::from(bits)).unwrap_or(' '));
-                if let Some(fg) = fg {
-                    cell.set_fg(fg);
-                }
-            } else {
-                cell.set_char(' ');
-            }
-            if let Some(bg) = bg {
-                cell.set_bg(bg);
+            cell.set_char(char::from_u32(0x2800 + u32::from(bits)).unwrap_or(' '));
+            if let Some(fg) = fg {
+                cell.set_fg(fg);
             }
         }
     }

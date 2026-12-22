@@ -106,6 +106,10 @@ The same links raise the same shapes:
 Inside, the most linked note is the gate, a note with two links or more a lattice window or a window, and a note at the end of a path a paper lantern.
 A note alone stands as a pillar on its foundation stone.
 
+Press `u` on the Graph to build the town the other way with any theme: it goes from the theme's own to European, to Japanese, and back.
+The choice is saved in the vault, and `--ui european`, `--ui japanese` or `--ui theme` sets one for a single session.
+Each way of building is a ui, a Rust file from [yozakura-gallery's `ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui), as each theme is a file from its `themes/`.
+
 ## Install
 
 You need Rust 1.88 or newer and a terminal with 24-bit colour.
@@ -131,6 +135,7 @@ Either way, `cargo install` builds an optimised binary into `~/.cargo/bin`, whic
 ```bash
 notrium ~/notes                   # open a folder of notes; it is created if missing
 notrium ~/notes --theme venice    # start in one of the themes above
+notrium ~/notes --ui japanese     # build the Graph's town in Japanese style architecture
 notrium ~/notes --no-motion       # no animation
 ```
 
@@ -144,7 +149,7 @@ On Home, `f` opens a full-screen view of the landscape with the theme's ambient 
 | Editor, normal mode | `i` `a` `I` `A` `o` `O` start writing, `h` `j` `k` `l` `w` `b` `e` `0` `^` `$` `gg` `G` move, `x` `dd` `D` `C` `J` edit, `v` select, `u` undo, `yy` copy the line, `yc` copy a code block, `Tab` the tree of folders and notes |
 | Editor, any mode | `Esc` normal mode, `Ctrl+A` `Ctrl+E` start and end of the line, `Ctrl+S` save, `Ctrl+P` preview, `Ctrl+O` Home, `Ctrl+G` Graph, `Ctrl+B` back to this note's building, `Ctrl+N` new note |
 | Editor commands | `:w` save, `:q` Home, `:wq` save and quit, `:delete` delete the note, `:graph` Graph, `:b` this note's building, `:table 3x4` an empty table, `:backup` Git backups |
-| Graph | `h` `j` `k` `l` or the arrows choose, `H` `J` `K` `L` buildings only, `Tab` next building, `Enter` go into a building or open a note, `Esc` back out |
+| Graph | `h` `j` `k` `l` or the arrows choose, `H` `J` `K` `L` buildings only, `Tab` next building, `Enter` go into a building or open a note, `Esc` back out, `u` the town's ui |
 | Tree of notes | `j` `k` choose, `Enter` open a note or fold and unfold a folder, `h` `l` fold and unfold (`h` also goes up to the folder), `Tab` or `Esc` close |
 | Calendar | `h` `l` day, `j` `k` week, `[` `]` month, `T` today, `Enter` open or create the day's note, `c` back to the note list |
 

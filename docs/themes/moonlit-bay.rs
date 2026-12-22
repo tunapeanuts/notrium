@@ -43,8 +43,8 @@ pub const PALETTE: [Color; 13] = [
     rgb(214, 140, 130),
 ];
 
-/// The buildings the Graph raises from the notes: `"european"` or
-/// `"japanese"`.
+/// The ui the Graph's town is drawn in, unless the vault chooses one:
+/// `"european"` or `"japanese"`.
 pub const ARCHITECTURE: &str = "european";
 
 const ZENITH: Color = rgb(8, 10, 34);

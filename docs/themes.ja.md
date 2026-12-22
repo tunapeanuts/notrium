@@ -81,8 +81,10 @@ notrium は 13 の石の色で画面を描いており、パレットにはそ�
 
 ### `ARCHITECTURE`
 
-Graph でメモから建てる建物の様式である。
+Graph の町を描く ui である。
+Vault で `u` や `--ui` によって ui を選んでいなければ、この ui で描く。
 `"european"` ならロマネスク、ゴシック、バロックで、`"japanese"` なら家、城、広間で建つ。
+どちらも [yozakura-gallery の `ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui) にある ui で、notrium にない名前なら町はヨーロッパ風で建つ。
 
 ## ビルドと失敗したとき
 

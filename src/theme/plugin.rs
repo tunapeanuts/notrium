@@ -32,7 +32,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthChar;
 
 use super::{Page, Panorama, STONE, Theme, ThemeId, keep_painted, keep_painted_colors};
-use crate::{config, graph::Architecture};
+use crate::{config, graph_ui::UiId};
 
 /// The version of what crosses between notrium and a theme's library, as
 /// the glue gives it.
@@ -407,14 +407,14 @@ fn theme(name: &str, file: &str, exports: Exports) -> (Theme, Vec<String>) {
         }
     };
 
-    let architecture = match text(exports.architecture).to_ascii_lowercase().as_str() {
-        "european" => Architecture::European,
-        "japanese" => Architecture::Japanese,
-        other => {
+    let named = text(exports.architecture);
+    let ui = match UiId::parse(&named) {
+        Some(ui) => ui.name(),
+        None => {
             notes.push(format!(
-                "ARCHITECTURE is european or japanese, not {other:?}; the town is European"
+                "ARCHITECTURE names a ui notrium has, european or japanese, not {named:?}; the town is European"
             ));
-            Architecture::European
+            UiId::European.name()
         }
     };
 
@@ -432,7 +432,7 @@ fn theme(name: &str, file: &str, exports: Exports) -> (Theme, Vec<String>) {
         name: Box::leak(name.to_owned().into_boxed_str()),
         mark,
         palette,
-        architecture,
+        ui,
         panorama: Box::leak(panorama),
         page: Box::leak(page),
     };
@@ -735,7 +735,7 @@ mod tests {
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(theme.name, "harbour");
         assert_eq!(theme.mark, ["..##", ".###", "####", "####"]);
-        assert_eq!(theme.architecture, Architecture::Japanese);
+        assert_eq!(theme.ui, "japanese");
         assert_eq!(theme.palette.len(), 13);
         assert_eq!(theme.palette[0], (STONE[0], Color::Rgb(0x10, 0x20, 0x30)));
         assert_eq!(theme.palette[12].1, Color::Rgb(0x10, 0x20, 0x3c));
@@ -831,7 +831,7 @@ mod tests {
         let (theme, notes) = theme("tide", "tide.rs", exports);
         assert_eq!(theme.mark, DEFAULT_MARK);
         assert!(theme.palette.is_empty());
-        assert_eq!(theme.architecture, Architecture::European);
+        assert_eq!(theme.ui, "european");
         assert_eq!(notes.len(), 3, "{notes:?}");
         let buffer = drawn(|frame| (theme.panorama)(frame, frame.area(), 1, 0.0));
         assert_eq!(buffer[(0, 0)].symbol(), " ");

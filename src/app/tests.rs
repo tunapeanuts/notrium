@@ -658,6 +658,31 @@ fn graph_keys_walk_the_town() {
 }
 
 #[test]
+fn u_on_the_graph_switches_its_ui_and_the_vault_keeps_it() {
+    use crate::graph_ui::{UiChoice, UiId};
+    let root = graph_test_vault();
+    let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
+    app.view.theme = ThemeId::MountFuji;
+    app.handle_key(key(KeyCode::Char('g'))).unwrap();
+    assert_eq!(app.view.ui, UiChoice::Theme);
+    assert_eq!(app.graph_ui().name, "japanese");
+    app.handle_key(key(KeyCode::Char('u'))).unwrap();
+    assert_eq!(app.view.ui, UiChoice::Chosen(UiId::European));
+    assert_eq!(app.graph_ui().name, "european");
+    assert_eq!(app.view.status, "Graph ui: european");
+    // Another session in the same vault opens on the vault's choice.
+    let again = App::new(Vault::open(root.clone()).unwrap(), false);
+    assert_eq!(again.view.ui, UiChoice::Chosen(UiId::European));
+    app.handle_key(key(KeyCode::Char('u'))).unwrap();
+    assert_eq!(app.view.ui, UiChoice::Chosen(UiId::Japanese));
+    app.handle_key(key(KeyCode::Char('u'))).unwrap();
+    assert_eq!(app.view.ui, UiChoice::Theme);
+    assert_eq!(app.view.status, "Graph ui: as the theme (japanese)");
+    assert!(!root.join(".notrium/ui").exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn the_page_goes_back_into_its_building() {
     let root = graph_test_vault();
     let mut app = App::new(Vault::open(root.clone()).unwrap(), false);
