@@ -18,21 +18,21 @@ use std::collections::{HashMap, HashSet};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Style, Stylize},
+    style::{Color, Style, Stylize},
     text::{Line, Span},
     widgets::{Block, Paragraph, Widget, Wrap},
 };
 use unicode_width::UnicodeWidthStr;
 use yozakura_gallery::{
     Braille as Dots,
-    town::{BAY, CROWN, Ink, Pen, Piece},
+    town::{BAY, CROWN, Ink, Piece},
 };
 
 use super::{Scene, chips, facade::Facade, mark_line, plan, spaced, truncate};
 use crate::{
     App, BACK_MS, ENTER_MS, SELECT_MS,
     graph::{self, Ornament, Style as Manner, Town},
-    graph_ui::{self, Ui},
+    graph_ui::{self, Front, Ui},
     theme::{
         GOLD, GRANITE, IVORY, MORTAR, NAVE, SEA, SHADOW, SLATE, TAWNY, ease_in_out, ease_out_cubic,
         mix,
@@ -409,20 +409,19 @@ fn draw_building(
         }
     };
     let ui = app.graph_ui();
-    let mut pen = Pen::new(&mut canvas, 2 * offset, 4 * ground - 1);
+    let drawn = (&mut canvas, (inner.width, inner.height));
+    let origin = (2 * offset, 4 * ground - 1);
     match building.style {
         None => {
-            for (i, &note) in building.notes.iter().enumerate() {
-                (ui.alone)(&mut pen, i, note, color_of(note));
-            }
+            let notes: Vec<(usize, usize, Color)> = building
+                .notes
+                .iter()
+                .enumerate()
+                .map(|(i, &note)| (i, note, color_of(note)))
+                .collect();
+            ui.draw(drawn, origin, Front::Alone(&notes));
         }
         Some(manner) => {
-            let kind = graph_ui::kind(manner);
-            let ink = Ink {
-                frame: mix(MORTAR, TAWNY, 0.6),
-                faint: mix(MORTAR, NAVE, 0.3),
-            };
-            (ui.frame)(&mut pen, kind, &building.heights, &ink);
             let standing: HashMap<(usize, usize), usize> = building
                 .notes
                 .iter()
@@ -431,9 +430,13 @@ fn draw_building(
                     ((place.bay, place.storey), note)
                 })
                 .collect();
-            for (bay, &height) in building.heights.iter().enumerate() {
-                for storey in 0..height {
-                    let piece = standing.get(&(bay, storey)).map(|&note| Piece {
+            let pieces: Vec<((usize, usize), Option<Piece>)> = building
+                .heights
+                .iter()
+                .enumerate()
+                .flat_map(|(bay, &height)| (0..height).map(move |storey| (bay, storey)))
+                .map(|at| {
+                    let piece = standing.get(&at).map(|&note| Piece {
                         part: graph_ui::part(town.places[note].ornament),
                         color: color_of(note),
                         depth: if note == selected {
@@ -442,9 +445,19 @@ fn draw_building(
                             SHADOW
                         },
                     });
-                    (ui.piece)(&mut pen, kind, (bay, storey), piece.as_ref(), &ink);
-                }
-            }
+                    (at, piece)
+                })
+                .collect();
+            let front = Front::Building {
+                kind: graph_ui::kind(manner),
+                heights: &building.heights,
+                ink: Ink {
+                    frame: mix(MORTAR, TAWNY, 0.6),
+                    faint: mix(MORTAR, NAVE, 0.3),
+                },
+                pieces: &pieces,
+            };
+            ui.draw(drawn, origin, front);
         }
     }
     canvas.render(inner, frame.buffer_mut());

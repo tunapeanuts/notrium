@@ -106,9 +106,9 @@ The same links raise the same shapes:
 Inside, the most linked note is the gate, a note with two links or more a lattice window or a window, and a note at the end of a path a paper lantern.
 A note alone stands as a pillar on its foundation stone.
 
-Press `u` on the Graph to build the town the other way with any theme: it goes from the theme's own to European, to Japanese, and back.
-The choice is saved in the vault, and `--ui european`, `--ui japanese` or `--ui theme` sets one for a single session.
-Each way of building is a ui, a Rust file from [yozakura-gallery's `ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui), as each theme is a file from its `themes/`.
+Press `u` on the Graph to build the town the other way with any theme: it goes from the theme's own to European, to Japanese, to each of your own uis, and back.
+The choice is saved in the vault, and `--ui european`, `--ui japanese`, `--ui theme` or the name of a ui of your own sets one for a single session.
+Each way of building is a ui, a Rust file from [yozakura-gallery's `ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui), as each theme is a file from its `themes/`, and you can add uis of your own as well: see [Your own uis](#your-own-uis).
 
 ## Install
 
@@ -220,6 +220,16 @@ To write one, start from [docs/themes/moonlit-bay.rs](docs/themes/moonlit-bay.rs
 More themes to take, and an app to search and watch them, are in [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery).
 A theme is a program and runs with notrium's rights, as a Vim plugin does, so add only themes you trust.
 
+### Your own uis
+
+A ui of your own, the look of the Graph's town, is one Rust file in the `ui` folder beside `config.toml` (`~/.config/notrium/ui/`).
+notrium builds and loads it as it does a theme of your own, and `u` on the Graph comes to it after European and Japanese.
+The file's name without `.rs` is the ui's name, which `--ui` also takes, and a theme's `ARCHITECTURE` can name it too.
+If a file does not build, the status line says so and names a log of the compiler's errors; if the ui panics while it draws, the status line says where, and the town is drawn European.
+
+To write one, start from [`european.rs`](https://github.com/tunapeanuts/yozakura-gallery/blob/main/ui/european.rs) or [`japanese.rs`](https://github.com/tunapeanuts/yozakura-gallery/blob/main/ui/japanese.rs) in yozakura-gallery; [Making a ui](https://github.com/tunapeanuts/yozakura-gallery/blob/main/docs/making-ui.md) there says what a ui file holds.
+A ui is a program too, so add only uis you trust.
+
 ### Obsidian vaults
 
 An Obsidian vault opens directly: pass its folder, and notrium edits its Markdown files in place.
@@ -251,7 +261,7 @@ It commits only the notes it saved, leaves anything else you have staged alone, 
 
 ### What notrium writes in the vault
 
-Besides your notes, notrium keeps a `.notrium/` folder in the vault, with the theme, which folders show as calendars, the backup settings, and the saves still waiting for a backup commit.
+Besides your notes, notrium keeps a `.notrium/` folder in the vault, with the theme, the Graph's ui if you chose one, which folders show as calendars, the backup settings, and the saves still waiting for a backup commit.
 Delete it to return to the defaults.
 
 ## Limits

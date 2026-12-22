@@ -123,9 +123,11 @@ impl App {
                 }
                 self.view.help_hidden = metrics.help_hidden.unwrap_or(0);
                 needs_draw = false;
-                // A theme of the writer's own that panicked has stopped
-                // drawing; say why.
-                if let Some(trouble) = crate::theme::plugin::trouble() {
+                // A theme or a ui of the writer's own that panicked has
+                // stopped drawing; say why.
+                if let Some(trouble) =
+                    crate::theme::plugin::trouble().or_else(crate::graph_ui::plugin::trouble)
+                {
                     self.warn(trouble);
                     needs_draw = true;
                 }
