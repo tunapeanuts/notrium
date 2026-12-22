@@ -3,7 +3,7 @@
 //! that notrium loads as it starts, and built again only when the file
 //! changes.
 //!
-//! A theme file draws with Ratatui and yozakura-terminal. notrium puts what
+//! A theme file draws with Ratatui and yozakura-gallery. notrium puts what
 //! the file leaves out after it (`plugin/tail.rs`) and builds it into a
 //! library of its own (`plugin/glue.rs`), which hands notrium plain C:
 //! numbers, text, and cells of a character and two colours. The library and
@@ -40,7 +40,7 @@ const ABI: u32 = 1;
 const GLUE: &str = include_str!("plugin/glue.rs");
 const TAIL: &str = include_str!("plugin/tail.rs");
 /// Where the drawing tools a theme file uses come from.
-const YOZAKURA: &str = "https://github.com/tunapeanuts/yozakura-terminal";
+const YOZAKURA: &str = "https://github.com/tunapeanuts/yozakura-gallery";
 
 /// The mark of a theme that gives none or one that cannot be drawn, as the
 /// glue gives it.
@@ -205,7 +205,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 ratatui = {{ version = "0.30", default-features = false, features = ["std"] }}
-yozakura-terminal = {{ git = "{YOZAKURA}", default-features = false }}
+yozakura-gallery = {{ git = "{YOZAKURA}", default-features = false }}
 
 [profile.release]
 panic = "unwind"

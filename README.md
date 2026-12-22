@@ -207,11 +207,12 @@ If something in the file cannot be used, the status line says what when notrium 
 
 A theme of your own is one Rust file in the `themes` folder beside `config.toml` (`~/.config/notrium/themes/`).
 When notrium starts, it builds each file there with your Rust toolchain and loads it, and `t` and `Ctrl+T` come to it after the themes above.
-The first build can take a minute, and needs the network to fetch Ratatui and yozakura-terminal; after that, a file is built again only when it changes.
+The first build can take a minute, and needs the network to fetch Ratatui and yozakura-gallery; after that, a file is built again only when it changes.
 The file's name without `.rs` is the theme's name, which `--theme` also takes.
 If a file does not build, the status line says so and names a log of the compiler's errors.
 
 To write one, start from [docs/themes/moonlit-bay.rs](docs/themes/moonlit-bay.rs); [docs/themes.md](docs/themes.md) says what a theme file can contain.
+More themes to take, and an app to search and watch them, are in [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery).
 A theme is a program and runs with notrium's rights, as a Vim plugin does, so add only themes you trust.
 
 ### Obsidian vaults

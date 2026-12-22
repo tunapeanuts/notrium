@@ -1,14 +1,14 @@
 //! A theme of your own for notrium: a bay under the moon, with hills
 //! beyond, a village on the headland and the moon's path on the water. The
-//! clouds drift and the water shimmers; nothing blinks. It is the
-//! `moonlit-bay` example of yozakura-terminal, made a theme.
+//! clouds drift and the water shimmers; nothing blinks. It is the theme
+//! `moonlit-bay` of yozakura-gallery.
 //!
 //! Put this file in `~/.config/notrium/themes/` and start notrium: it is
 //! built once, and `Ctrl+T` comes to it after the themes notrium comes
 //! with. The file's name, without `.rs`, is the theme's name.
 
 use ratatui::style::Color;
-use yozakura_terminal::{
+use yozakura_gallery::{
     Braille, Pixels,
     color::{mix, rgb},
     noise::{hash, noise, noise2},
