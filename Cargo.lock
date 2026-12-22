@@ -731,6 +731,7 @@ dependencies = [
  "time",
  "toml",
  "unicode-width",
+ "yozakura-gallery",
 ]
 
 [[package]]
@@ -1846,6 +1847,14 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "yozakura-gallery"
+version = "0.1.0"
+source = "git+https://github.com/tunapeanuts/yozakura-gallery#288ca675c8b8e4a66134cfc9c9afc5366794e88a"
+dependencies = [
+ "ratatui",
+]
 
 [[package]]
 name = "zmij"

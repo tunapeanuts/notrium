@@ -29,8 +29,10 @@ pub(crate) enum Overlay {
 
 /// When things changed, so the renderer can animate from the old state to the new.
 pub(crate) struct Anim {
-    /// Seconds of ambient motion. It only advances while ambient motion runs,
-    /// so a paused scene resumes where it stopped instead of jumping.
+    /// Seconds of ambient motion, from the time of day notrium started at
+    /// (see `seconds_since_midnight` in `main.rs`). It only advances while
+    /// ambient motion runs, so a paused scene resumes where it stopped
+    /// instead of jumping.
     pub clock: f64,
     pub screen_at: Option<Instant>,
     pub prev_screen: Screen,

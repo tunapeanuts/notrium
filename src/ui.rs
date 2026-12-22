@@ -1,14 +1,10 @@
 //! Rendering. Each screen draws a still frame with Ratatui widgets; `fx` then
 //! animates the frame (transitions, glows) from the timestamps in `App::anim`.
 
-pub(crate) mod bay;
 mod braille;
 mod cloister;
-pub(crate) mod dubrovnik;
-pub(crate) mod edinburgh;
 mod facade;
 mod files;
-pub(crate) mod fuji;
 mod home;
 pub(crate) mod markdown;
 mod math;
@@ -16,10 +12,7 @@ mod mermaid;
 mod ornament;
 mod overlay;
 mod plan;
-pub(crate) mod tokyo;
-pub(crate) mod venice;
 pub(crate) mod write;
-pub(crate) mod yozakura;
 
 use std::{
     path::{MAIN_SEPARATOR, Path, PathBuf},

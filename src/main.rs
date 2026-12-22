@@ -34,6 +34,18 @@ fn main() -> ExitCode {
     }
 }
 
+/// The local time of day, in seconds since midnight: the scenes' clock
+/// starts there, so that the clock on Edinburgh's tower shows the hour it
+/// is. The clock stands still while ambient motion does, so after a long
+/// pause the tower falls behind by as long.
+fn seconds_since_midnight() -> f64 {
+    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    f64::from(now.hour()) * 3600.0
+        + f64::from(now.minute()) * 60.0
+        + f64::from(now.second())
+        + f64::from(now.nanosecond()) / 1e9
+}
+
 fn run() -> io::Result<()> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     if arguments.first().is_some_and(|arg| arg == "--import") {
@@ -131,5 +143,6 @@ fn run() -> io::Result<()> {
     if let Some(theme) = theme_override {
         app.view.theme = theme;
     }
+    app.view.anim.clock = seconds_since_midnight();
     ratatui::run(|terminal| app.run(terminal))
 }

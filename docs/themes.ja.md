@@ -8,6 +8,7 @@
 2 つのクレートは notrium が用意するので、ファイルには `Cargo.toml` も `main` も要らない。
 [themes/moonlit-bay.rs](themes/moonlit-bay.rs) は、そのまま使えるテーマの見本である。
 ほかのテーマ、[テーマの作り方](https://github.com/tunapeanuts/yozakura-gallery/blob/main/docs/making-themes.ja.md) の手引き、テーマを探して眺めるアプリは yozakura-gallery にある。
+notrium に入っているテーマも同じ形のファイルで、notrium はビルドするときに yozakura-gallery の [`themes/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/themes) から取り込む。
 
 テーマを使うには、ファイルを `~/.config/notrium/themes/`（`config.toml` と同じフォルダの `themes`）に置いて notrium を起動する。
 ファイル名から `.rs` を除いたものがテーマの名前になる。
@@ -37,6 +38,8 @@ Home 画面の背景の風景で、`f` で開く全画面の鑑賞でも使わ�
 `Pixels` の描き方に合わせて、画面の 1 行に上下 2 つの画素が入る。
 `horizon` は、notrium が地平線を置きたい画素の行である。
 画面の上から 4 分の 1 ほどの位置で、その下の水面や地面に一覧が載る。
+`seconds` は notrium を起動した時刻の 0 時からの秒数から始まる。
+エディンバラの時計塔は、この値を時刻として読む。
 `seconds` は風景が動いているあいだ進み、`--no-motion` では止まる。
 
 風景が動いているあいだ、notrium は 1 秒に 20 回ほど風景を描かせるので、処理は軽く保つ。
