@@ -240,7 +240,7 @@ fn fixed_panorama_keeps_the_original_home_scale() {
             .draw(|frame| {
                 let area = frame.area();
                 frame.render_widget(Block::new().style(Style::new().bg(SHADOW).fg(IVORY)), area);
-                bay::panorama(frame, area, horizon, app.view.anim.clock);
+                (app.view.theme.theme().panorama)(frame, area, horizon, app.view.anim.clock);
                 app.view.theme.colorize(frame.buffer_mut(), area);
             })
             .unwrap();

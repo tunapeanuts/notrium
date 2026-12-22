@@ -9,7 +9,7 @@ repository = "https://github.com/tunapeanuts/notrium"
 readme = "README.md"
 keywords = ["markdown", "notes", "tui", "terminal", "ratatui"]
 categories = ["command-line-utilities", "text-editors"]
-include = ["/src/**", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+include = ["/src/**", "/build.rs", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 
 [dependencies]
 ratatui = "=0.30.2"
@@ -20,3 +20,6 @@ serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 toml = { version = "=1.2.3", default-features = false, features = ["std", "serde", "parse"] }
 libloading = "=0.9.1"
+# The themes notrium comes with are theme files from yozakura-gallery, built
+# in by build.rs; the writer's own themes are drawn with the same crate.
+yozakura-gallery = { git = "https://github.com/tunapeanuts/yozakura-gallery", default-features = false }

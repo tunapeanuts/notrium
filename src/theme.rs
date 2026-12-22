@@ -1,8 +1,8 @@
 //! Themes, and the palette and small colour/easing helpers shared by every
-//! screen. A theme declares everything it brings as `THEME` in the module
-//! that draws its scenes; [`ThemeId::theme`] finds it there. The writer's
-//! own themes come from files beside the config, built and loaded by
-//! [`plugin`].
+//! screen. A theme is one Rust file: those notrium comes with are files
+//! from yozakura-gallery, built in by [`builtin`], and the writer's own come
+//! from files beside the config, built and loaded by [`plugin`].
+//! [`ThemeId::theme`] finds what each brings.
 //!
 //! The colours of an abbey on a tidal island, at night: dark granite in
 //! shadow, mortar lines, parchment pages, slate roofs, the grey-green bay and
@@ -11,17 +11,16 @@
 //! on the spire catching the evening. The ground is near black, the greys
 //! only faintly warm (neither blue nor brown), and nothing is paper white.
 
+pub mod builtin;
 pub mod plugin;
 
 use std::{cell::RefCell, collections::HashMap, fs, io, path::Path};
 
 use ratatui::{Frame, buffer::Buffer, layout::Rect, style::Color};
 
-use crate::{graph::Architecture, ui};
+use crate::graph::Architecture;
 
-/// Everything a theme brings, declared in one place: as `THEME` in the
-/// module that draws its scenes, so that a theme is one file and the line
-/// in [`ThemeId::theme`] that names it.
+/// Everything a theme brings, taken from its file.
 pub struct Theme {
     /// What `--theme` and the vault's `.notrium/theme` call it.
     pub name: &'static str,
@@ -94,19 +93,19 @@ impl ThemeId {
         Self::Yozakura,
     ];
 
-    /// What the theme brings, from the module that draws it.
+    /// What the theme brings, from its file.
     pub fn theme(self) -> &'static Theme {
         match self {
-            Self::MontSaintMichel => &ui::bay::THEME,
-            Self::Edinburgh => &ui::edinburgh::THEME,
-            Self::Venice => &ui::venice::THEME,
-            Self::Dubrovnik => &ui::dubrovnik::THEME,
-            Self::MidnightTokyo => &ui::tokyo::THEME,
-            Self::MountFuji => &ui::fuji::THEME,
-            Self::Yozakura => &ui::yozakura::THEME,
+            Self::MontSaintMichel => &builtin::MONT_SAINT_MICHEL,
+            Self::Edinburgh => &builtin::EDINBURGH,
+            Self::Venice => &builtin::VENICE,
+            Self::Dubrovnik => &builtin::DUBROVNIK,
+            Self::MidnightTokyo => &builtin::MIDNIGHT_TOKYO,
+            Self::MountFuji => &builtin::MOUNT_FUJI,
+            Self::Yozakura => &builtin::YOZAKURA,
             Self::Plugin(at) => plugin::installed()
                 .get(usize::from(at))
-                .unwrap_or(&ui::bay::THEME),
+                .unwrap_or(&builtin::MONT_SAINT_MICHEL),
         }
     }
 
