@@ -23,7 +23,7 @@ use theme::__notrium as file;
 /// What a theme file may leave out.
 pub(crate) mod defaults {
     use ratatui::style::Color;
-    use yozakura_terminal::Braille;
+    use yozakura_gallery::Braille;
 
     /// A hill under a star.
     pub const MARK: [&str; 4] = [

@@ -3,10 +3,11 @@
 [English](themes.md)
 
 自分のテーマは、1 つの Rust のファイルである。
-中身は Home 画面の風景で、[Ratatui](https://ratatui.rs) と [yozakura-terminal](https://github.com/tunapeanuts/yozakura-terminal) で描く。
+中身は Home 画面の風景で、[Ratatui](https://ratatui.rs) と [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery) で描く。
 必要なら、配色、ロゴ、Graph の建物も決められる。
 2 つのクレートは notrium が用意するので、ファイルには `Cargo.toml` も `main` も要らない。
 [themes/moonlit-bay.rs](themes/moonlit-bay.rs) は、そのまま使えるテーマの見本である。
+ほかのテーマ、[テーマの作り方](https://github.com/tunapeanuts/yozakura-gallery/blob/main/docs/making-themes.ja.md) の手引き、テーマを探して眺めるアプリは yozakura-gallery にある。
 
 テーマを使うには、ファイルを `~/.config/notrium/themes/`（`config.toml` と同じフォルダの `themes`）に置いて notrium を起動する。
 ファイル名から `.rs` を除いたものがテーマの名前になる。
@@ -26,7 +27,7 @@
 | `const PALETTE: [Color; 13]` | 石の色のまま（`mont-saint-michel` と同じ） |
 | `const ARCHITECTURE: &str` | `"european"` |
 
-`Pixels` と `Braille` は yozakura-terminal の型で、`Color` は Ratatui の型である。
+`Pixels` と `Braille` は yozakura-gallery の型で、`Color` は Ratatui の型である。
 `panorama` と `page` は、ほかの Ratatui のウィジェットを返してもよい。
 
 ### `panorama`
@@ -83,7 +84,7 @@ Graph でメモから建てる建物の様式である。
 ## ビルドと失敗したとき
 
 notrium は、テーマを初めて読み込むときにビルドし、その後はファイルが変わったときだけビルドし直す。
-最初のビルドには 1 分ほどかかることがあり、Ratatui と yozakura-terminal を取得するためにネットワークが要る。
+最初のビルドには 1 分ほどかかることがあり、Ratatui と yozakura-gallery を取得するためにネットワークが要る。
 2 回目からは数秒で終わる。
 ビルドしたものは `~/.cache/notrium/themes/` に置かれる。
 環境変数 `XDG_CACHE_HOME` があればその下に、Windows では `%LOCALAPPDATA%\notrium\themes` に置かれ、いつ消してもよい。
@@ -96,7 +97,7 @@ notrium が使えないもの（3 行しかないロゴなど）をテーマが�
 ## ビルドの仕組み
 
 notrium は、ファイルを `~/.cache/notrium/themes/crates/` の専用のクレートに写し、その後ろに、ファイルが書かなかったものを補う数行を足す。
-これを、Ratatui 0.30 と、リポジトリから取得した yozakura-terminal を使うライブラリとしてビルドする。
+これを、Ratatui 0.30 と、リポジトリから取得した yozakura-gallery を使うライブラリとしてビルドする。
 ライブラリと notrium のあいだでやり取りするのは、数値、文字列、そして「1 つの文字と 2 つの色」からなるセルだけである。
 このため、notrium 自身がどの Rust コンパイラや Ratatui でビルドされていても、テーマはそのまま動く。
 テーマはプログラムであり、Vim のプラグインと同じく notrium と同じ権限で動くので、信頼できるものだけを入れる。

@@ -2,9 +2,10 @@
 
 [日本語](themes.ja.md)
 
-A theme of your own is one Rust file: a scene for the Home screen, drawn with [Ratatui](https://ratatui.rs) and [yozakura-terminal](https://github.com/tunapeanuts/yozakura-terminal), and, if you like, its colours, its mark and the buildings of its Graph.
+A theme of your own is one Rust file: a scene for the Home screen, drawn with [Ratatui](https://ratatui.rs) and [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery), and, if you like, its colours, its mark and the buildings of its Graph.
 notrium brings both crates, so the file needs no `Cargo.toml` and no `main`.
 [themes/moonlit-bay.rs](themes/moonlit-bay.rs) is a whole theme to start from.
+yozakura-gallery holds more themes, a guide to [making a theme](https://github.com/tunapeanuts/yozakura-gallery/blob/main/docs/making-themes.md), and an app to search and watch them.
 
 To use a theme, put its file in `~/.config/notrium/themes/` (the `themes` folder beside `config.toml`) and start notrium.
 The file's name without `.rs` is the theme's name, in letters, digits and hyphens, and not the name of a theme notrium comes with.
@@ -22,7 +23,7 @@ The items need not be `pub`.
 | `const PALETTE: [Color; 13]` | the stone colours, as in `mont-saint-michel` |
 | `const ARCHITECTURE: &str` | `"european"` |
 
-`Pixels` and `Braille` are yozakura-terminal's, and `Color` is Ratatui's.
+`Pixels` and `Braille` are yozakura-gallery's, and `Color` is Ratatui's.
 `panorama` and `page` may return any other Ratatui widget instead.
 
 ### `panorama`
@@ -74,7 +75,7 @@ The buildings the Graph raises from the notes: `"european"`, in Romanesque, Goth
 ## Building and mistakes
 
 notrium builds a theme the first time it starts with it, and again only when the file changes.
-The first build can take a minute, and needs the network to fetch Ratatui and yozakura-terminal; later ones take a few seconds.
+The first build can take a minute, and needs the network to fetch Ratatui and yozakura-gallery; later ones take a few seconds.
 What notrium builds is kept in `~/.cache/notrium/themes/` (under `$XDG_CACHE_HOME` if it is set, and `%LOCALAPPDATA%\notrium\themes` on Windows), and can be deleted at any time.
 
 If the file does not build, notrium starts without the theme, and the status line names a log with the compiler's errors, pointing into your file.
@@ -83,6 +84,6 @@ Something the theme gives that notrium cannot use, such as a mark of three rows,
 
 ## How it is built
 
-notrium copies the file into a crate of its own in `~/.cache/notrium/themes/crates/`, adds a few lines after it that bring in what the file leaves out, and builds it as a library with Ratatui 0.30 and yozakura-terminal from its repository.
+notrium copies the file into a crate of its own in `~/.cache/notrium/themes/crates/`, adds a few lines after it that bring in what the file leaves out, and builds it as a library with Ratatui 0.30 and yozakura-gallery from its repository.
 The library hands notrium only numbers, text, and cells of a character and two colours, so it does not matter which Rust compiler or which Ratatui notrium itself was built with.
 A theme is a program, and runs with notrium's rights, as a Vim plugin does: add only themes you trust.
