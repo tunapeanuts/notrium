@@ -51,6 +51,7 @@ pub(crate) static DUBROVNIK: LazyLock<Theme> = built_in!("dubrovnik", dubrovnik)
 pub(crate) static MIDNIGHT_TOKYO: LazyLock<Theme> = built_in!("midnight-tokyo", midnight_tokyo);
 pub(crate) static MOUNT_FUJI: LazyLock<Theme> = built_in!("mount-fuji", mount_fuji);
 pub(crate) static YOZAKURA: LazyLock<Theme> = built_in!("yozakura", yozakura);
+pub(crate) static KIYOMIZU: LazyLock<Theme> = built_in!("kiyomizu", kiyomizu);
 
 /// What each stone colour becomes, as [`Theme::palette`] has it: nothing at
 /// all when the theme keeps the stone as it is.
