@@ -212,12 +212,21 @@ If something in the file cannot be used, the status line says what when notrium 
 
 A theme of your own is one Rust file in the `themes` folder beside `config.toml` (`~/.config/notrium/themes/`).
 When notrium starts, it builds each file there with your Rust toolchain and loads it, and `t` and `Ctrl+T` come to it after the themes above.
-The first build can take a minute, and needs the network to fetch Ratatui and yozakura-gallery; after that, a file is built again only when it changes.
+The first build can take a minute, and needs the network to fetch Ratatui and yozakura-gallery; after that, a file is built again only when it changes, and then with yozakura-gallery's latest if the network is there.
 The file's name without `.rs` is the theme's name, which `--theme` also takes.
 If a file does not build, the status line says so and names a log of the compiler's errors.
 
+The themes in [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery) are files of this kind, and notrium takes them by name:
+
+```bash
+notrium --add-theme              # list the gallery's themes
+notrium --add-theme moonlit-bay  # put moonlit-bay in the themes folder, and build it
+```
+
+Taking a theme again takes the gallery's latest; a different file of the same name that was there is kept as `NAME.rs.old`.
+yozakura-gallery also has an app to search and watch its themes.
+
 To write one, start from [docs/themes/moonlit-bay.rs](docs/themes/moonlit-bay.rs); [docs/themes.md](docs/themes.md) says what a theme file can contain.
-More themes to take, and an app to search and watch them, are in [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery).
 A theme is a program and runs with notrium's rights, as a Vim plugin does, so add only themes you trust.
 
 ### Your own uis
@@ -226,6 +235,7 @@ A ui of your own, the look of the Graph's town, is one Rust file in the `ui` fol
 notrium builds and loads it as it does a theme of your own, and `u` on the Graph comes to it after European and Japanese.
 The file's name without `.rs` is the ui's name, which `--ui` also takes, and a theme's `ARCHITECTURE` can name it too.
 If a file does not build, the status line says so and names a log of the compiler's errors; if the ui panics while it draws, the status line says where, and the town is drawn European.
+`notrium --add-ui` lists the uis in yozakura-gallery, and `notrium --add-ui NAME` takes one, as `--add-theme` takes a theme.
 
 To write one, start from [`european.rs`](https://github.com/tunapeanuts/yozakura-gallery/blob/main/ui/european.rs) or [`japanese.rs`](https://github.com/tunapeanuts/yozakura-gallery/blob/main/ui/japanese.rs) in yozakura-gallery; [Making a ui](https://github.com/tunapeanuts/yozakura-gallery/blob/main/docs/making-ui.md) there says what a ui file holds.
 A ui is a program too, so add only uis you trust.

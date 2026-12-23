@@ -10,6 +10,11 @@
 //!
 //! A theme or a ui is a program, and runs with notrium's rights, as a Vim
 //! plugin does.
+//!
+//! The themes and uis in yozakura-gallery are such files, and `gallery`
+//! copies them into the folders.
+
+pub mod gallery;
 
 use std::{
     env, fs, io,
@@ -22,6 +27,11 @@ use ratatui::style::Color;
 
 /// Where the drawing tools the files use come from.
 const YOZAKURA: &str = "https://github.com/tunapeanuts/yozakura-gallery";
+
+/// The writer's own Cargo.
+fn cargo() -> Command {
+    Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+}
 
 /// A colour as it crosses, `0xRRGGBB`, or this for one left as it was.
 pub const NONE: u32 = u32::MAX;
@@ -229,8 +239,8 @@ fn build(recipe: &Recipe, name: &str, path: &Path, cache: &Path) -> Result<PathB
     })();
     prepared.map_err(|error| format!("cannot be built in {}: {error}", cache.display()))?;
     eprintln!("notrium: building the {noun} {name} (the first one can take a minute)");
-    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = Command::new(cargo)
+    refresh(&source);
+    let output = cargo()
         .args(["build", "--release", "--color", "never", "--manifest-path"])
         .arg(source.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", cache.join("target"))
@@ -260,6 +270,30 @@ fn build(recipe: &Recipe, name: &str, path: &Path, cache: &Path) -> Result<PathB
         .map_err(|error| format!("was built, but cannot be kept: {error}"))?;
     forget_older(&libraries, name, &library);
     Ok(library)
+}
+
+/// Moves the crate at `source`, if it was built before, on to the latest
+/// yozakura-gallery, so that a file built again can use what the gallery
+/// has gained since: its `Cargo.lock` holds the gallery as it was at the
+/// first build. Without the network the crate is built as it was.
+fn refresh(source: &Path) {
+    if !source.join("Cargo.lock").is_file() {
+        return;
+    }
+    let _ = cargo()
+        .args([
+            "update",
+            "--package",
+            "yozakura-gallery",
+            "--color",
+            "never",
+        ])
+        .arg("--manifest-path")
+        .arg(source.join("Cargo.toml"))
+        // Tried once, so that it is soon told when there is no network.
+        .env("CARGO_NET_RETRY", "0")
+        .stdin(Stdio::null())
+        .output();
 }
 
 /// Removes the libraries built for `name` from earlier texts of its file.

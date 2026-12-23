@@ -9,6 +9,7 @@ yozakura-gallery holds more themes, a guide to [making a theme](https://github.c
 The themes notrium comes with are files of the same kind: notrium takes them from yozakura-gallery's [`themes/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/themes) when it is built.
 
 To use a theme, put its file in `~/.config/notrium/themes/` (the `themes` folder beside `config.toml`) and start notrium.
+`notrium --add-theme NAME` puts a theme from yozakura-gallery there, and `notrium --add-theme` lists them.
 The file's name without `.rs` is the theme's name, in letters, digits and hyphens, and not the name of a theme notrium comes with.
 
 ## What the file contains
@@ -78,6 +79,7 @@ It can also name a ui of your own, a file in the `ui` folder beside `config.toml
 ## Building and mistakes
 
 notrium builds a theme the first time it starts with it, and again only when the file changes.
+Before it builds a file again, it moves on to yozakura-gallery's latest, so that the file can use what the gallery has gained since; without the network, it builds with the yozakura-gallery it had.
 The first build can take a minute, and needs the network to fetch Ratatui and yozakura-gallery; later ones take a few seconds.
 What notrium builds is kept in `~/.cache/notrium/themes/` (under `$XDG_CACHE_HOME` if it is set, and `%LOCALAPPDATA%\notrium\themes` on Windows), and can be deleted at any time.
 

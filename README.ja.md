@@ -244,12 +244,23 @@ notrium は起動するときに、そこにあるファイルを手元の Rust 
 読み込んだテーマには、`t` や `Ctrl+T` で上のテーマの後に切り替わります。
 最初のビルドには 1 分ほどかかることがあり、Ratatui と yozakura-gallery を取得するためにネットワークが必要です。
 2 回目からは、ファイルが変わったときだけビルドし直します。
+ビルドし直すときは、ネットワークにつながっていれば yozakura-gallery を最新にしてからビルドします。
 ファイル名から `.rs` を除いたものがテーマの名前で、`--theme` にもこの名前を渡せます。
 ビルドできなかったファイルがあると、ステータス行にその旨と、コンパイラのエラーを書いたログの場所が出ます。
 
+[yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery) のテーマも同じ形のファイルで、名前を指定して取り込めます。
+
+```bash
+notrium --add-theme              # gallery のテーマを一覧する
+notrium --add-theme moonlit-bay  # moonlit-bay を themes フォルダに置いてビルドする
+```
+
+同じテーマをもう一度取り込むと、gallery の最新版になります。
+同じ名前の別のファイルがあった場合は、`NAME.rs.old` として残します。
+テーマを探して眺めるアプリも yozakura-gallery にあります。
+
 テーマを書くときは、[docs/themes/moonlit-bay.rs](docs/themes/moonlit-bay.rs) を元にできます。
 テーマのファイルに書けるものは [docs/themes.ja.md](docs/themes.ja.md) にまとめてあります。
-ほかのテーマや、テーマを探して眺めるアプリは [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery) にあります。
 テーマはプログラムで、Vim のプラグインと同じく notrium と同じ権限で動くので、信頼できるものだけを入れてください。
 
 ### 自分の ui を足す
@@ -261,6 +272,7 @@ Graph で `u` を押すと、ヨーロッパ風と日本風の後にこの ui �
 テーマの `ARCHITECTURE` でも、この名前を指定できます。
 ビルドできなかったファイルがあると、ステータス行にその旨と、コンパイラのエラーを書いたログの場所が出ます。
 描いている途中で ui が panic すると、ステータス行にその場所が出て、町はヨーロッパ風で描かれます。
+`notrium --add-ui` で yozakura-gallery の ui を一覧でき、`notrium --add-ui NAME` で取り込めます（テーマの `--add-theme` と同じです）。
 
 ui を書くときは、yozakura-gallery の [`european.rs`](https://github.com/tunapeanuts/yozakura-gallery/blob/main/ui/european.rs) か [`japanese.rs`](https://github.com/tunapeanuts/yozakura-gallery/blob/main/ui/japanese.rs) を元にできます。
 ui のファイルに書くものは、yozakura-gallery の [ui の作り方](https://github.com/tunapeanuts/yozakura-gallery/blob/main/docs/making-ui.ja.md) にまとめてあります。

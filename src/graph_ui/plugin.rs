@@ -119,13 +119,24 @@ fn load_from(folder: &Path, cache: &Path) -> (Vec<Ui>, Vec<String>) {
     })
 }
 
+/// Lists the uis in yozakura-gallery, or puts the ones `names` names in
+/// the `ui` folder and builds them: `notrium --add-ui [NAME...]`.
+pub fn add(names: &[String]) -> Result<(), String> {
+    plugin::gallery::add(&RECIPE, names, built_in)
+}
+
+/// Whether notrium comes with a ui of this name.
+fn built_in(name: &str) -> bool {
+    UiId::ALL.iter().any(|ui| ui.name() == name)
+}
+
 /// What a ui is called: its file's name, without `.rs`.
 fn ui_name(path: &Path) -> Result<String, String> {
     let name = plugin::name(&RECIPE, path)?;
     if name == "theme" {
         return Err("`--ui theme` means the theme's own ui; rename the file".into());
     }
-    if UiId::ALL.iter().any(|ui| ui.name() == name) {
+    if built_in(&name) {
         return Err(format!(
             "{name} is the name of a ui notrium comes with; rename the file"
         ));

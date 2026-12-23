@@ -11,6 +11,8 @@
 notrium に入っているテーマも同じ形のファイルで、notrium はビルドするときに yozakura-gallery の [`themes/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/themes) から取り込む。
 
 テーマを使うには、ファイルを `~/.config/notrium/themes/`（`config.toml` と同じフォルダの `themes`）に置いて notrium を起動する。
+yozakura-gallery のテーマは `notrium --add-theme NAME` でそこに置ける。
+`notrium --add-theme` だけなら、gallery のテーマを一覧する。
 ファイル名から `.rs` を除いたものがテーマの名前になる。
 名前には英字、数字、ハイフンを使い、notrium に入っているテーマの名前とは重ならないようにする。
 
@@ -90,6 +92,8 @@ Vault で `u` や `--ui` によって ui を選んでいなければ、この ui
 ## ビルドと失敗したとき
 
 notrium は、テーマを初めて読み込むときにビルドし、その後はファイルが変わったときだけビルドし直す。
+ビルドし直す前に yozakura-gallery を最新にするので、gallery に後から増えた道具もファイルから使える。
+ネットワークにつながっていなければ、手元にある yozakura-gallery でビルドする。
 最初のビルドには 1 分ほどかかることがあり、Ratatui と yozakura-gallery を取得するためにネットワークが要る。
 2 回目からは数秒で終わる。
 ビルドしたものは `~/.cache/notrium/themes/` に置かれる。
