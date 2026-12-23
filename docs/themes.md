@@ -72,7 +72,8 @@ A colour between them moves with the nearest one, keeping most of how far it lie
 ### `ARCHITECTURE`
 
 The ui the Graph's town is drawn in, unless the vault chooses one with `u` or `--ui`: `"european"`, in Romanesque, Gothic and Baroque, or `"japanese"`, as houses, castles and halls.
-These are the uis in [yozakura-gallery's `ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui), and a name notrium does not have draws the town European.
+These are the uis in [yozakura-gallery's `ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui).
+It can also name a ui of your own, a file in the `ui` folder beside `config.toml`; a name notrium does not have draws the town European.
 
 ## Building and mistakes
 

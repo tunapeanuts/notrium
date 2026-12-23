@@ -74,6 +74,10 @@ pub enum ThemeId {
     /// blossom pale in the lights, paper lanterns, and Tokyo Tower's
     /// orange far off.
     Yozakura,
+    /// The wooden stage of Kiyomizu in Kyoto over maples in autumn, lit up
+    /// at night: the violet night, the gold of the lit hall, and the red
+    /// and orange of the maples.
+    Kiyomizu,
     /// A theme of the writer's own, built from a file in the `themes`
     /// folder beside the config: the one at this place among them.
     Plugin(u16),
@@ -82,7 +86,7 @@ pub enum ThemeId {
 impl ThemeId {
     /// Every theme notrium comes with, in the order switching goes through
     /// them; the writer's own come after them, by their names.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::MontSaintMichel,
         Self::Edinburgh,
         Self::Venice,
@@ -90,6 +94,7 @@ impl ThemeId {
         Self::MidnightTokyo,
         Self::MountFuji,
         Self::Yozakura,
+        Self::Kiyomizu,
     ];
 
     /// What the theme brings, from its file.
@@ -102,6 +107,7 @@ impl ThemeId {
             Self::MidnightTokyo => &builtin::MIDNIGHT_TOKYO,
             Self::MountFuji => &builtin::MOUNT_FUJI,
             Self::Yozakura => &builtin::YOZAKURA,
+            Self::Kiyomizu => &builtin::KIYOMIZU,
             Self::Plugin(at) => plugin::installed()
                 .get(usize::from(at))
                 .unwrap_or(&builtin::MONT_SAINT_MICHEL),
@@ -350,6 +356,7 @@ mod tests {
         );
         assert_eq!(ThemeId::parse("Mount-Fuji"), Some(ThemeId::MountFuji));
         assert_eq!(ThemeId::parse("Yozakura"), Some(ThemeId::Yozakura));
+        assert_eq!(ThemeId::parse("Kiyomizu"), Some(ThemeId::Kiyomizu));
         assert_eq!(ThemeId::parse("stone"), Some(ThemeId::MontSaintMichel));
         let mut buffer = Buffer::empty(Rect::new(0, 0, 1, 1));
         buffer[(0, 0)].set_bg(SEA);
@@ -372,7 +379,7 @@ mod tests {
             }
             let japan = matches!(
                 id,
-                ThemeId::MidnightTokyo | ThemeId::MountFuji | ThemeId::Yozakura
+                ThemeId::MidnightTokyo | ThemeId::MountFuji | ThemeId::Yozakura | ThemeId::Kiyomizu
             );
             assert_eq!(theme.ui == "japanese", japan, "{id:?}");
             assert!(crate::graph_ui::UiId::parse(theme.ui).is_some(), "{id:?}");

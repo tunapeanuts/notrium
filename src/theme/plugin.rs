@@ -1,22 +1,13 @@
 //! Themes of the writer's own: each a Rust file in the `themes` folder
-//! beside `config.toml`, built with the writer's own Cargo into a library
-//! that notrium loads as it starts, and built again only when the file
-//! changes.
+//! beside `config.toml`, built and loaded as `crate::plugin` says.
 //!
 //! A theme file draws with Ratatui and yozakura-gallery. notrium puts what
 //! the file leaves out after it (`plugin/tail.rs`) and builds it into a
 //! library of its own (`plugin/glue.rs`), which hands notrium plain C:
-//! numbers, text, and cells of a character and two colours. The library and
-//! notrium so need not be built by the same compiler, nor with the same
-//! Ratatui.
-//!
-//! A theme is a program, and runs with notrium's rights, as a Vim plugin
-//! does.
+//! numbers, text, and cells of a character and two colours.
 
 use std::{
-    env, fs, io,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
+    path::Path,
     sync::{
         Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -32,15 +23,30 @@ use ratatui::{
 use unicode_width::UnicodeWidthChar;
 
 use super::{Page, Panorama, STONE, Theme, ThemeId, keep_painted, keep_painted_colors};
-use crate::{config, graph_ui::UiId};
+use crate::{
+    config,
+    graph_ui::UiId,
+    plugin::{self, NONE, Recipe, export, rgb},
+};
 
 /// The version of what crosses between notrium and a theme's library, as
 /// the glue gives it.
 const ABI: u32 = 1;
 const GLUE: &str = include_str!("plugin/glue.rs");
 const TAIL: &str = include_str!("plugin/tail.rs");
-/// Where the drawing tools a theme file uses come from.
-const YOZAKURA: &str = "https://github.com/tunapeanuts/yozakura-gallery";
+
+const RECIPE: Recipe = Recipe {
+    noun: "theme",
+    folder: "themes",
+    example: "moonlit-bay.rs",
+    abi: ABI,
+    glue: GLUE,
+    tail: TAIL,
+    lacking: |text| {
+        (!text.contains("fn panorama"))
+            .then(|| "draws no panorama; a theme needs a `fn panorama`".into())
+    },
+};
 
 /// The mark of a theme that gives none or one that cannot be drawn, as the
 /// glue gives it.
@@ -65,10 +71,11 @@ pub fn installed() -> &'static [Theme] {
 /// before the screen opens. Gives a line for each theme that could not be
 /// had, or that could only in part.
 pub fn load() -> Vec<String> {
-    let (Some(config), Some(cache)) = (config::directory(), cache_directory()) else {
+    let (Some(config), Some(cache)) = (config::directory(), plugin::cache_directory(RECIPE.folder))
+    else {
         return Vec::new();
     };
-    let (themes, warnings) = load_from(&config.join("themes"), &cache);
+    let (themes, warnings) = load_from(&config.join(RECIPE.folder), &cache);
     let _ = INSTALLED.set(themes);
     warnings
 }
@@ -78,224 +85,24 @@ pub fn trouble() -> Option<String> {
     TROUBLE.lock().ok()?.pop()
 }
 
-/// Where built themes are kept: `~/.cache/notrium/themes` (under
-/// `$XDG_CACHE_HOME` if it is set, and `%LOCALAPPDATA%\notrium\themes` on
-/// Windows).
-fn cache_directory() -> Option<PathBuf> {
-    let dir = if cfg!(windows) {
-        env::var_os("LOCALAPPDATA").map(PathBuf::from)
-    } else {
-        env::var_os("XDG_CACHE_HOME")
-            .filter(|dir| !dir.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
-    }?;
-    Some(dir.join("notrium").join("themes"))
-}
-
 fn load_from(folder: &Path, cache: &Path) -> (Vec<Theme>, Vec<String>) {
-    let mut themes = Vec::new();
-    let mut names: Vec<String> = Vec::new();
-    let mut warnings = Vec::new();
-    for path in theme_files(folder) {
-        let file = file_name(&path);
-        let loaded = theme_name(&path).and_then(|name| {
-            if names.contains(&name) {
-                return Err(format!("{name} is the name of another theme"));
-            }
-            let library = build(&name, &path, cache)?;
-            let exports = open(&library)?;
-            Ok((name, exports))
-        });
-        match loaded {
-            Ok((name, exports)) => {
-                let (theme, notes) = theme(&name, &file, exports);
-                warnings.extend(
-                    notes
-                        .into_iter()
-                        .map(|note| format!("themes/{file}: {note}")),
-                );
-                names.push(name);
-                themes.push(theme);
-            }
-            Err(error) => warnings.push(format!("themes/{file}: {error}")),
-        }
-    }
-    (themes, warnings)
-}
-
-/// The theme files in `folder`, by name.
-fn theme_files(folder: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut files: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension().is_some_and(|extension| extension == "rs") && path.is_file()
-        })
-        .collect();
-    files.sort();
-    files
-}
-
-/// A path as it is shortest to read, from `~` when it is in the home folder.
-fn short(path: &Path) -> String {
-    let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-        .filter(|home| !home.is_empty())
-        .map(PathBuf::from);
-    match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf)) {
-        Some(rest) => Path::new("~").join(rest).display().to_string(),
-        None => path.display().to_string(),
-    }
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    plugin::load_all(
+        &RECIPE,
+        (folder, cache),
+        theme_name,
+        |name, file, library| Ok(theme(name, file, exports(library)?)),
+    )
 }
 
 /// What a theme is called: its file's name, without `.rs`.
 fn theme_name(path: &Path) -> Result<String, String> {
-    let name = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let fit = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-    if name.is_empty() || !name.chars().all(fit) {
-        return Err("name the file in letters, digits and hyphens, like moonlit-bay.rs".into());
-    }
+    let name = plugin::name(&RECIPE, path)?;
     if name == "stone" || ThemeId::ALL.iter().any(|theme| theme.name() == name) {
         return Err(format!(
             "{name} is the name of a theme notrium comes with; rename the file"
         ));
     }
     Ok(name)
-}
-
-/// A key for what a library is built from that stays the same from one
-/// build of notrium to the next: FNV-1a over the parts, each ended by a
-/// zero byte.
-fn key(parts: &[&[u8]]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for part in parts {
-        for &byte in part.iter().chain([0].iter()) {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
-    hash
-}
-
-fn manifest(name: &str) -> String {
-    format!(
-        r#"# Written by notrium to build the theme {name}, and again at each build.
-[package]
-name = "notrium-theme-{name}"
-version = "0.0.0"
-edition = "2024"
-publish = false
-
-[lib]
-path = "src/lib.rs"
-crate-type = ["cdylib"]
-
-[dependencies]
-ratatui = {{ version = "0.30", default-features = false, features = ["std"] }}
-yozakura-gallery = {{ git = "{YOZAKURA}", default-features = false }}
-
-[profile.release]
-panic = "unwind"
-
-# A crate of its own, whatever folder it is in.
-[workspace]
-"#
-    )
-}
-
-/// The library built from the theme file at `path`: the one already built
-/// from the same text, or a new one.
-fn build(name: &str, path: &Path, cache: &Path) -> Result<PathBuf, String> {
-    let text = fs::read_to_string(path).map_err(|error| format!("cannot be read: {error}"))?;
-    let manifest = manifest(name);
-    let key = key(&[
-        &ABI.to_le_bytes(),
-        GLUE.as_bytes(),
-        TAIL.as_bytes(),
-        manifest.as_bytes(),
-        text.as_bytes(),
-    ]);
-    let libraries = cache.join("lib");
-    let library = libraries.join(format!("{name}-{key:016x}{}", env::consts::DLL_SUFFIX));
-    if library.is_file() {
-        return Ok(library);
-    }
-    if !text.contains("fn panorama") {
-        return Err("draws no panorama; a theme needs a `fn panorama`".into());
-    }
-    let source = cache.join("crates").join(name);
-    let prepared = (|| -> io::Result<()> {
-        fs::create_dir_all(source.join("src"))?;
-        fs::write(source.join("Cargo.toml"), &manifest)?;
-        fs::write(source.join("src/lib.rs"), GLUE)?;
-        fs::write(source.join("src/theme.rs"), format!("{text}{TAIL}"))?;
-        fs::create_dir_all(&libraries)
-    })();
-    prepared.map_err(|error| format!("cannot be built in {}: {error}", cache.display()))?;
-    eprintln!("notrium: building the theme {name} (the first one can take a minute)");
-    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = Command::new(cargo)
-        .args(["build", "--release", "--color", "never", "--manifest-path"])
-        .arg(source.join("Cargo.toml"))
-        .env("CARGO_TARGET_DIR", cache.join("target"))
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| format!("cannot be built, as Cargo did not run: {error}"))?;
-    let log = cache.join(format!("{name}.log"));
-    if !output.status.success() {
-        // Errors point into the copy; name the writer's file instead.
-        let said = String::from_utf8_lossy(&output.stderr)
-            .replace("src/theme.rs", &path.display().to_string());
-        let _ = fs::write(&log, said);
-        return Err(format!("did not build; see {}", short(&log)));
-    }
-    let _ = fs::remove_file(&log);
-    let built = cache.join("target").join("release").join(format!(
-        "{}notrium_theme_{}{}",
-        env::consts::DLL_PREFIX,
-        name.replace('-', "_"),
-        env::consts::DLL_SUFFIX
-    ));
-    // Copied whole under another name first, so that no notrium ever loads
-    // half a library.
-    let partial = library.with_extension("part");
-    fs::copy(&built, &partial)
-        .and_then(|_| fs::rename(&partial, &library))
-        .map_err(|error| format!("was built, but cannot be kept: {error}"))?;
-    forget_older(&libraries, name, &library);
-    Ok(library)
-}
-
-/// Removes the libraries built for the theme `name` from earlier texts of
-/// its file.
-fn forget_older(libraries: &Path, name: &str, keep: &Path) {
-    let Ok(entries) = fs::read_dir(libraries) else {
-        return;
-    };
-    for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
-        let file = file_name(&path);
-        let older = file
-            .strip_prefix(name)
-            .and_then(|rest| rest.strip_prefix('-'))
-            .and_then(|rest| rest.strip_suffix(env::consts::DLL_SUFFIX))
-            .is_some_and(|key| key.len() == 16 && key.bytes().all(|b| b.is_ascii_hexdigit()));
-        if older && path != keep {
-            let _ = fs::remove_file(path);
-        }
-    }
 }
 
 type Text = unsafe extern "C" fn(*mut u8, usize) -> usize;
@@ -322,22 +129,7 @@ struct Drawn {
     bg: u32,
 }
 
-const NONE: u32 = u32::MAX;
-
-fn open(path: &Path) -> Result<Exports, String> {
-    // Loading a library runs what it was built to run as it loads: a theme
-    // is trusted as a program is.
-    let library = unsafe { Library::new(path) }
-        .map_err(|error| format!("was built, but cannot be loaded: {error}"))?;
-    // Kept for as long as notrium runs, as what it hands out is used.
-    let library: &'static Library = Box::leak(Box::new(library));
-    let abi = unsafe { export::<extern "C" fn() -> u32>(library, "notrium_theme_abi") }?;
-    if abi() != ABI {
-        return Err(format!(
-            "was built for another notrium; delete {} to build it again",
-            path.display()
-        ));
-    }
+fn exports(library: &'static Library) -> Result<Exports, String> {
     unsafe {
         Ok(Exports {
             mark: export(library, "notrium_theme_mark")?,
@@ -349,24 +141,9 @@ fn open(path: &Path) -> Result<Exports, String> {
     }
 }
 
-/// The function `symbol` in `library`.
-///
-/// # Safety
-///
-/// `T` is the type of the function the glue exports as `symbol`.
-unsafe fn export<T: Copy>(library: &'static Library, symbol: &str) -> Result<T, String> {
-    unsafe { library.get::<T>(symbol) }
-        .map(|function| *function)
-        .map_err(|_| format!("was built without {symbol}"))
-}
-
 /// Text from the library, as long as it is.
 fn text(get: Text) -> String {
-    let length = unsafe { get(std::ptr::null_mut(), 0) };
-    let mut bytes = vec![0; length];
-    let length = unsafe { get(bytes.as_mut_ptr(), bytes.len()) }.min(bytes.len());
-    bytes.truncate(length);
-    String::from_utf8_lossy(&bytes).into_owned()
+    plugin::text(|out, capacity| unsafe { get(out, capacity) })
 }
 
 /// The theme a library draws, called `name`, from the file `file`, and what
@@ -412,7 +189,7 @@ fn theme(name: &str, file: &str, exports: Exports) -> (Theme, Vec<String>) {
         Some(ui) => ui.name(),
         None => {
             notes.push(format!(
-                "ARCHITECTURE names a ui notrium has, european or japanese, not {named:?}; the town is European"
+                "ARCHITECTURE names a ui notrium has, european, japanese or one in the ui folder, not {named:?}; the town is European"
             ));
             UiId::European.name()
         }
@@ -525,10 +302,7 @@ impl Scenes {
             return Some(cells);
         }
         self.stopped.store(true, Ordering::Relaxed);
-        message.truncate(said.min(message.len()));
-        let message = String::from_utf8_lossy(&message)
-            .replace("src/theme.rs", &self.file)
-            .replace('\n', " ");
+        let message = plugin::said(&RECIPE, message, said, &self.file);
         if let Ok(mut trouble) = TROUBLE.lock() {
             trouble.push(format!("themes/{} stopped drawing: {message}", self.file));
         }
@@ -543,13 +317,10 @@ fn symbol(code: u32) -> char {
         .unwrap_or(' ')
 }
 
-fn rgb(color: u32) -> Option<Color> {
-    let [_, r, g, b] = color.to_be_bytes();
-    (color != NONE).then_some(Color::Rgb(r, g, b))
-}
-
 #[cfg(test)]
 mod tests {
+    use std::{env, fs, path::PathBuf};
+
     use ratatui::{Terminal, backend::TestBackend, buffer::Buffer};
 
     use super::*;
@@ -568,16 +339,6 @@ mod tests {
         // The themes notrium comes with keep their names.
         assert!(name("themes/yozakura.rs").is_err());
         assert!(name("themes/stone.rs").is_err());
-    }
-
-    #[test]
-    fn the_key_follows_the_text() {
-        let built = key(&[b"glue", b"fn panorama() {}"]);
-        assert_eq!(built, key(&[b"glue", b"fn panorama() {}"]));
-        assert_ne!(built, key(&[b"glue", b"fn panorama() { }"]));
-        assert_ne!(built, key(&[b"gluefn", b" panorama() {}"]));
-        // FNV-1a of a single zero byte.
-        assert_eq!(key(&[b""]), 0xaf63_bd4c_8601_b7df);
     }
 
     #[test]

@@ -25,7 +25,7 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 - **Daily calendar.** Show any folder as a month calendar. Notes named by date (`2026-06-15.md`) are marked on it, and choosing an empty day creates that day's note.
 - **Local Git backups.** Optionally commit the vault's Markdown to Git a little while after you stop writing. Nothing is ever pushed.
 - **Obsidian import.** Copy a vault, with its attachments and `.obsidian` settings, into a new folder without changing a byte.
-- **Themes.** The main themes are four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh in the blue hour, Venice under thin cloud and Dubrovnik on a summer afternoon. Beyond Europe there are famous places in Japan: Tokyo at midnight, Mount Fuji in spring and cherry blossom at night in Tokyo. The motion is slow and calm, and `--no-motion` turns it off. A theme of your own is one Rust file put beside the config.
+- **Themes.** The main themes are four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh in the blue hour, Venice under thin cloud and Dubrovnik on a summer afternoon. Beyond Europe there are famous places in Japan: Tokyo at midnight, Mount Fuji in spring, cherry blossom at night in Tokyo and the wooden stage of Kiyomizu in Kyoto over autumn maples. The motion is slow and calm, and `--no-motion` turns it off. A theme of your own is one Rust file put beside the config.
 
 ## The editor
 
@@ -50,7 +50,7 @@ The main themes are four places in old Europe.
 Beyond Europe, there are also themes from famous places in Japan.
 
 <details>
-<summary><b>Japan</b>: Tokyo at midnight, Mount Fuji in spring and cherry blossom at night</summary>
+<summary><b>Japan</b>: Tokyo at midnight, Mount Fuji in spring, cherry blossom at night and Kiyomizu in autumn</summary>
 <br>
 <table>
   <tr>
@@ -59,7 +59,7 @@ Beyond Europe, there are also themes from famous places in Japan.
   </tr>
   <tr>
     <td width="50%" align="center"><img src="docs/images/home-yozakura.png" alt="Cherry trees in bloom at night over a moat, with festival stalls and paper lanterns along both banks and Tokyo Tower lit orange far off"><br><code>yozakura</code>: cherry blossom at night along a moat, with festival stalls and lanterns on the banks and Tokyo Tower far off</td>
-    <td width="50%"></td>
+    <td width="50%" align="center"><img src="docs/images/home-kiyomizu.png" alt="The great hall of Kiyomizu and its wooden stage, lit up at night over red and orange maples, with a gold maple on the left and the lights of the city far off"><br><code>kiyomizu</code>: the wooden stage of Kiyomizu in Kyoto over autumn maples, lit up at night, with the lights of the city far off</td>
   </tr>
 </table>
 </details>
@@ -96,7 +96,7 @@ The chosen note's links and backlinks are listed beside it.
 | --- | --- |
 | ![A tall Gothic building whose windows are the chapters of a novel, the middle chapter as its doorway](docs/images/graph-gothic.png) | ![A wide Baroque building under a dome, each recipe a statue in a niche and the note that lists them the doorway](docs/images/graph-baroque.png) |
 
-With the themes of Japan (`midnight-tokyo`, `mount-fuji` and `yozakura`), the town is built in Japanese style architecture instead.
+With the themes of Japan (`midnight-tokyo`, `mount-fuji`, `yozakura` and `kiyomizu`), the town is built in Japanese style architecture instead.
 The same links raise the same shapes:
 
 - **Castle**: links that run on in a chain build it in tiers on a stone base, each tier under eaves that turn up at the ends.
@@ -106,9 +106,9 @@ The same links raise the same shapes:
 Inside, the most linked note is the gate, a note with two links or more a lattice window or a window, and a note at the end of a path a paper lantern.
 A note alone stands as a pillar on its foundation stone.
 
-Press `u` on the Graph to build the town the other way with any theme: it goes from the theme's own to European, to Japanese, and back.
-The choice is saved in the vault, and `--ui european`, `--ui japanese` or `--ui theme` sets one for a single session.
-Each way of building is a ui, a Rust file from [yozakura-gallery's `ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui), as each theme is a file from its `themes/`.
+Press `u` on the Graph to build the town the other way with any theme: it goes from the theme's own to European, to Japanese, to each of your own uis, and back.
+The choice is saved in the vault, and `--ui european`, `--ui japanese`, `--ui theme` or the name of a ui of your own sets one for a single session.
+Each way of building is a ui, a Rust file from [yozakura-gallery's `ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui), as each theme is a file from its `themes/`, and you can add uis of your own as well: see [Your own uis](#your-own-uis).
 
 ## Install
 
@@ -220,6 +220,16 @@ To write one, start from [docs/themes/moonlit-bay.rs](docs/themes/moonlit-bay.rs
 More themes to take, and an app to search and watch them, are in [yozakura-gallery](https://github.com/tunapeanuts/yozakura-gallery).
 A theme is a program and runs with notrium's rights, as a Vim plugin does, so add only themes you trust.
 
+### Your own uis
+
+A ui of your own, the look of the Graph's town, is one Rust file in the `ui` folder beside `config.toml` (`~/.config/notrium/ui/`).
+notrium builds and loads it as it does a theme of your own, and `u` on the Graph comes to it after European and Japanese.
+The file's name without `.rs` is the ui's name, which `--ui` also takes, and a theme's `ARCHITECTURE` can name it too.
+If a file does not build, the status line says so and names a log of the compiler's errors; if the ui panics while it draws, the status line says where, and the town is drawn European.
+
+To write one, start from [`european.rs`](https://github.com/tunapeanuts/yozakura-gallery/blob/main/ui/european.rs) or [`japanese.rs`](https://github.com/tunapeanuts/yozakura-gallery/blob/main/ui/japanese.rs) in yozakura-gallery; [Making a ui](https://github.com/tunapeanuts/yozakura-gallery/blob/main/docs/making-ui.md) there says what a ui file holds.
+A ui is a program too, so add only uis you trust.
+
 ### Obsidian vaults
 
 An Obsidian vault opens directly: pass its folder, and notrium edits its Markdown files in place.
@@ -251,7 +261,7 @@ It commits only the notes it saved, leaves anything else you have staged alone, 
 
 ### What notrium writes in the vault
 
-Besides your notes, notrium keeps a `.notrium/` folder in the vault, with the theme, which folders show as calendars, the backup settings, and the saves still waiting for a backup commit.
+Besides your notes, notrium keeps a `.notrium/` folder in the vault, with the theme, the Graph's ui if you chose one, which folders show as calendars, the backup settings, and the saves still waiting for a backup commit.
 Delete it to return to the defaults.
 
 ## Limits

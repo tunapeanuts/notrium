@@ -7,7 +7,7 @@
 use std::{env, fs, path::PathBuf};
 
 /// The themes notrium comes with, by the names of their files.
-const THEMES: [&str; 7] = [
+const THEMES: [&str; 8] = [
     "mont-saint-michel",
     "edinburgh",
     "venice",
@@ -15,6 +15,7 @@ const THEMES: [&str; 7] = [
     "midnight-tokyo",
     "mount-fuji",
     "yozakura",
+    "kiyomizu",
 ];
 
 /// The uis notrium comes with, by the names of their files.
@@ -37,19 +38,25 @@ fn main() {
         }));
         let mut declared =
             format!("// Written by build.rs: the files in {folder}/ notrium comes with.\n\n");
+        let mut paths = String::new();
         for name in names {
-            let file = path.join(format!("{name}.rs"));
+            let file = path.join(format!("{name}.rs")).display().to_string();
             assert!(
-                file.is_file(),
+                PathBuf::from(&file).is_file(),
                 "yozakura-gallery has no {folder}/{name}.rs, in {}",
                 path.display()
             );
             declared.push_str(&format!(
-                "#[path = {:?}]\npub(crate) mod {};\n",
-                file.display().to_string(),
+                "#[path = {file:?}]\npub(crate) mod {};\n",
                 name.replace('-', "_")
             ));
+            paths.push_str(&format!("    ({name:?}, {file:?}),\n"));
         }
+        // Where each file is, for the tests that build one as a writer's own.
+        declared.push_str(&format!(
+            "\npub(crate) const PATHS: [(&str, &str); {}] = [\n{paths}];\n",
+            names.len()
+        ));
         fs::write(out.join(list), declared).expect("the list of files is written");
     }
 }

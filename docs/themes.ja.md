@@ -84,7 +84,8 @@ notrium は 13 の石の色で画面を描いており、パレットにはそ�
 Graph の町を描く ui である。
 Vault で `u` や `--ui` によって ui を選んでいなければ、この ui で描く。
 `"european"` ならロマネスク、ゴシック、バロックで、`"japanese"` なら家、城、広間で建つ。
-どちらも [yozakura-gallery の `ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui) にある ui で、notrium にない名前なら町はヨーロッパ風で建つ。
+どちらも [yozakura-gallery の `ui/`](https://github.com/tunapeanuts/yozakura-gallery/tree/main/ui) にある ui である。
+`config.toml` と同じフォルダの `ui` フォルダに置いた自分の ui の名前も指定でき、notrium にない名前なら町はヨーロッパ風で建つ。
 
 ## ビルドと失敗したとき
 

@@ -386,7 +386,7 @@ fn icon(building: &Building, largest: usize, ui: &Ui) -> &'static [&'static str]
         _ => 3,
     }
     .min(largest);
-    (ui.miniature)(building.style.map(graph_ui::kind), notes, tier)
+    ui.miniature(building.style.map(graph_ui::kind), notes, tier)
 }
 
 /// A footpath of every other dot from dot `a` to dot `b`, leaving out the

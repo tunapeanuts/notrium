@@ -9,6 +9,7 @@ mod graph;
 mod graph_ui;
 mod keymap;
 mod migration;
+mod plugin;
 mod settings;
 mod theme;
 mod ui;
@@ -24,7 +25,7 @@ use std::{env, io, path::PathBuf, process::ExitCode};
 use theme::ThemeId;
 use vault::Vault;
 
-const USAGE: &str = "Usage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura|YOUR_THEME] [--ui european|japanese|theme]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
+const USAGE: &str = "Usage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura|kiyomizu|YOUR_THEME] [--ui european|japanese|YOUR_UI|theme]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
 
 fn main() -> ExitCode {
     match run() {
@@ -77,7 +78,7 @@ fn run() -> io::Result<()> {
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             println!(
-                "notrium {}\n\n{USAGE}\n\nOpen a local folder of Markdown notes; it is created if missing. Set default_vault in config.toml to omit VAULT_DIR. A theme of your own is a .rs file in the themes folder beside config.toml. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes, and u on the Graph switches the ui its town is drawn in.",
+                "notrium {}\n\n{USAGE}\n\nOpen a local folder of Markdown notes; it is created if missing. Set default_vault in config.toml to omit VAULT_DIR. A theme of your own is a .rs file in the themes folder beside config.toml, and a ui of your own one in the ui folder. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes, and u on the Graph switches the ui its town is drawn in.",
                 env!("CARGO_PKG_VERSION")
             );
             return Ok(());
@@ -90,7 +91,7 @@ fn run() -> io::Result<()> {
             let value = args.next().ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--theme needs mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji, yozakura or a theme of your own",
+                    "--theme needs mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji, yozakura, kiyomizu or a theme of your own",
                 )
             })?;
             theme_name = Some(value.to_string_lossy().into_owned());
@@ -98,7 +99,7 @@ fn run() -> io::Result<()> {
             let value = args.next().ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--ui needs european, japanese, or theme for the theme's",
+                    "--ui needs european, japanese, a ui of your own, or theme for the theme's",
                 )
             })?;
             ui_name = Some(value.to_string_lossy().into_owned());
@@ -129,14 +130,16 @@ fn run() -> io::Result<()> {
             format!("{warning}Pass the folder of your notes, e.g. notrium ~/notes, or set default_vault in {config_path}\n\n{USAGE}"),
         )
     })?;
-    // The writer's own themes are built, when they need it, before the
-    // screen opens, so that Cargo can be heard.
+    // The writer's own uis and themes are built, when they need it, before
+    // the screen opens, so that Cargo can be heard: the uis first, as a
+    // theme may name one.
+    warnings.extend(graph_ui::plugin::load());
     warnings.extend(theme::plugin::load());
     let theme_override = match theme_name {
         Some(name) => Some(ThemeId::parse(&name).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "Unknown theme; use mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji, yozakura or a theme in the themes folder beside config.toml",
+                "Unknown theme; use mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji, yozakura, kiyomizu or a theme in the themes folder beside config.toml",
             )
         })?),
         None => None,
@@ -145,7 +148,7 @@ fn run() -> io::Result<()> {
         Some(name) => Some(UiChoice::parse(&name).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "Unknown ui; use european, japanese, or theme for the theme's",
+                "Unknown ui; use european, japanese, a ui in the ui folder beside config.toml, or theme for the theme's",
             )
         })?),
         None => None,
