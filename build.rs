@@ -7,7 +7,7 @@
 use std::{env, fs, path::PathBuf};
 
 /// The themes notrium comes with, by the names of their files.
-const THEMES: [&str; 7] = [
+const THEMES: [&str; 8] = [
     "mont-saint-michel",
     "edinburgh",
     "venice",
@@ -15,6 +15,7 @@ const THEMES: [&str; 7] = [
     "midnight-tokyo",
     "mount-fuji",
     "yozakura",
+    "kiyomizu",
 ];
 
 /// The uis notrium comes with, by the names of their files.

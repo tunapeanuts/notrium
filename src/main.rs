@@ -25,7 +25,7 @@ use std::{env, io, path::PathBuf, process::ExitCode};
 use theme::ThemeId;
 use vault::Vault;
 
-const USAGE: &str = "Usage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura|YOUR_THEME] [--ui european|japanese|YOUR_UI|theme]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
+const USAGE: &str = "Usage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura|kiyomizu|YOUR_THEME] [--ui european|japanese|YOUR_UI|theme]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
 
 fn main() -> ExitCode {
     match run() {
@@ -91,7 +91,7 @@ fn run() -> io::Result<()> {
             let value = args.next().ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--theme needs mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji, yozakura or a theme of your own",
+                    "--theme needs mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji, yozakura, kiyomizu or a theme of your own",
                 )
             })?;
             theme_name = Some(value.to_string_lossy().into_owned());
@@ -139,7 +139,7 @@ fn run() -> io::Result<()> {
         Some(name) => Some(ThemeId::parse(&name).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "Unknown theme; use mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji, yozakura or a theme in the themes folder beside config.toml",
+                "Unknown theme; use mont-saint-michel, edinburgh, venice, dubrovnik, midnight-tokyo, mount-fuji, yozakura, kiyomizu or a theme in the themes folder beside config.toml",
             )
         })?),
         None => None,

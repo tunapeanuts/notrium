@@ -25,7 +25,7 @@ It is written in Rust with [Ratatui](https://ratatui.rs).
 - **Daily calendar.** Show any folder as a month calendar. Notes named by date (`2026-06-15.md`) are marked on it, and choosing an empty day creates that day's note.
 - **Local Git backups.** Optionally commit the vault's Markdown to Git a little while after you stop writing. Nothing is ever pushed.
 - **Obsidian import.** Copy a vault, with its attachments and `.obsidian` settings, into a new folder without changing a byte.
-- **Themes.** The main themes are four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh in the blue hour, Venice under thin cloud and Dubrovnik on a summer afternoon. Beyond Europe there are famous places in Japan: Tokyo at midnight, Mount Fuji in spring and cherry blossom at night in Tokyo. The motion is slow and calm, and `--no-motion` turns it off. A theme of your own is one Rust file put beside the config.
+- **Themes.** The main themes are four places in old Europe, each with its own colours, header mark and scenes: Mont-Saint-Michel at dusk, Edinburgh in the blue hour, Venice under thin cloud and Dubrovnik on a summer afternoon. Beyond Europe there are famous places in Japan: Tokyo at midnight, Mount Fuji in spring, cherry blossom at night in Tokyo and the wooden stage of Kiyomizu in Kyoto over autumn maples. The motion is slow and calm, and `--no-motion` turns it off. A theme of your own is one Rust file put beside the config.
 
 ## The editor
 
@@ -50,7 +50,7 @@ The main themes are four places in old Europe.
 Beyond Europe, there are also themes from famous places in Japan.
 
 <details>
-<summary><b>Japan</b>: Tokyo at midnight, Mount Fuji in spring and cherry blossom at night</summary>
+<summary><b>Japan</b>: Tokyo at midnight, Mount Fuji in spring, cherry blossom at night and Kiyomizu in autumn</summary>
 <br>
 <table>
   <tr>
@@ -59,7 +59,7 @@ Beyond Europe, there are also themes from famous places in Japan.
   </tr>
   <tr>
     <td width="50%" align="center"><img src="docs/images/home-yozakura.png" alt="Cherry trees in bloom at night over a moat, with festival stalls and paper lanterns along both banks and Tokyo Tower lit orange far off"><br><code>yozakura</code>: cherry blossom at night along a moat, with festival stalls and lanterns on the banks and Tokyo Tower far off</td>
-    <td width="50%"></td>
+    <td width="50%" align="center"><img src="docs/images/home-kiyomizu.png" alt="The great hall of Kiyomizu and its wooden stage, lit up at night over red and orange maples, with a gold maple on the left and the lights of the city far off"><br><code>kiyomizu</code>: the wooden stage of Kiyomizu in Kyoto over autumn maples, lit up at night, with the lights of the city far off</td>
   </tr>
 </table>
 </details>
@@ -96,7 +96,7 @@ The chosen note's links and backlinks are listed beside it.
 | --- | --- |
 | ![A tall Gothic building whose windows are the chapters of a novel, the middle chapter as its doorway](docs/images/graph-gothic.png) | ![A wide Baroque building under a dome, each recipe a statue in a niche and the note that lists them the doorway](docs/images/graph-baroque.png) |
 
-With the themes of Japan (`midnight-tokyo`, `mount-fuji` and `yozakura`), the town is built in Japanese style architecture instead.
+With the themes of Japan (`midnight-tokyo`, `mount-fuji`, `yozakura` and `kiyomizu`), the town is built in Japanese style architecture instead.
 The same links raise the same shapes:
 
 - **Castle**: links that run on in a chain build it in tiers on a stone base, each tier under eaves that turn up at the ends.

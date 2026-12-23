@@ -41,7 +41,7 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 - **Obsidian からの取り込み**：Vault を、添付ファイルと `.obsidian` の設定ごと、内容を変えずに新しいフォルダへコピーします。
 - **テーマ**：メインのテーマは古いヨーロッパの 4 つの場所で、夕暮れのモン・サン＝ミシェル、日没直後のエディンバラ、薄雲のかかったベネチア、夏の午後のドゥブロヴニクを描いています。
   テーマごとに配色、上部のロゴ、背景の風景が変わります。
-  ヨーロッパのほかに、日本の名所として、真夜中の東京、春の富士山、東京の夜桜のテーマもあります。
+  ヨーロッパのほかに、日本の名所として、真夜中の東京、春の富士山、東京の夜桜、紅葉の京都の清水の舞台のテーマもあります。
   設定ファイルの隣に Rust のファイルを 1 つ置けば、自分のテーマも足せます。
   動きはゆっくりで、`--no-motion` で止められます。
 
@@ -69,7 +69,7 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
 ヨーロッパのほかに、日本の名所のテーマもあります。
 
 <details>
-<summary><b>日本</b>：真夜中の東京、春の富士山、夜桜</summary>
+<summary><b>日本</b>：真夜中の東京、春の富士山、夜桜、紅葉の清水</summary>
 <br>
 <table>
   <tr>
@@ -78,7 +78,7 @@ Rust と [Ratatui](https://ratatui.rs) で書かれています。
   </tr>
   <tr>
     <td width="50%" align="center"><img src="docs/images/home-yozakura.png" alt="夜のお堀に咲く満開の桜、両岸に並ぶ祭りの屋台と提灯、遠くにオレンジに灯る東京タワー"><br><code>yozakura</code>：お堀の夜桜。両岸の堤防に祭りの屋台と提灯が並び、遠くに東京タワーが見える</td>
-    <td width="50%"></td>
+    <td width="50%" align="center"><img src="docs/images/home-kiyomizu.png" alt="ライトアップされた夜の清水の本堂と舞台。下に赤と橙の紅葉、左に金色のもみじ、遠くに街の灯り"><br><code>kiyomizu</code>：ライトアップされた紅葉の夜の清水の舞台。遠くに京都の街の灯りが見える</td>
   </tr>
 </table>
 </details>
@@ -117,7 +117,7 @@ Graph は Vault を城壁に囲まれた町として描きます。
 | --- | --- |
 | ![小説の章が窓になった背の高いゴシックの建物。真ん中の章が扉口になる](docs/images/graph-gothic.png) | ![円屋根を載せた広いバロックの建物。レシピは壁龕の彫像に、レシピをまとめたメモは扉口になる](docs/images/graph-baroque.png) |
 
-日本のテーマ（`midnight-tokyo`、`mount-fuji`、`yozakura`）では、町は日本風の建築で建ちます。
+日本のテーマ（`midnight-tokyo`、`mount-fuji`、`yozakura`、`kiyomizu`）では、町は日本風の建築で建ちます。
 リンクの形と建物の形の対応は変わりません。
 
 - **城（Castle）**：リンクが鎖のように続くと、石垣の上に、端の反った軒を何層も重ねた城になります。
