@@ -58,6 +58,8 @@ NOTRIUM_BENCH_NOTES=10000 NOTRIUM_BENCH_LINKS=none cargo test --release --offlin
 
 ファイルを探し、クレートを書き出してビルドし、ライブラリを開くまでは、テーマと ui で共通なので `plugin.rs` にまとめ、何を作るか（名前、フォルダ、ABI、glue、tail、足りない項目の検査）を `Recipe` で渡す。利用者の ui は `graph_ui/plugin.rs` が扱い、クレートの `src/ui.rs` は ui のファイルの後ろに `graph_ui/plugin/tail.rs` を足したものである。ui のファイルは gallery と同じく項目をすべて書くので、tail は既定値を持たない。名前と町の通りの人や木は読み込むときに一度だけ受け取り、地図の小さな建物は初めて描くときに受け取って覚えておく。どちらも `#` と `.` の行で、決められた大きさに収まっていなければ使わない。近くから見た建物は、1 回の呼び出しでまとめて頼む。ライブラリは notrium と同じ大きさのキャンバスに、同じ位置のペンで ui の関数を notrium と同じ順に呼んで描き、セルごとの点字の点、その色、影の色を返す。notrium はそれを自分のキャンバスに点と影として重ねるので、地面の線のように notrium が先に描いたものとも、組み込みの ui で描いた場合と同じセルになる。panic したときや使えない小さな建物を返したときは、ステータス行に伝え、その部分をヨーロッパ風で描く。組み込みのヨーロッパ風の ui を利用者の ui としてビルドし、近くから見た建物を組み込みのものと点単位で比べる確認は、無視指定のテスト `builds_a_ui_of_ones_own` に置いた。
 
+yozakura-gallery のテーマと ui を名前で取り込む `--add-theme` と `--add-ui` は `plugin/gallery.rs` にある。gallery を取ってくるのは Cargo に任せる。`~/.cache/notrium/gallery` に yozakura-gallery だけに依存するクレートを書き出し、`cargo update -p yozakura-gallery` で最新にしてから、`cargo metadata` が返す yozakura-gallery の `manifest_path` から、Cargo が手元に置いた gallery のフォルダを得る。gallery はテーマを `themes/`、ui を `ui/` に置いていて、設定フォルダの中のフォルダと名前が同じなので、`Recipe` のフォルダ名でそのまま引く。名前を指定されたら、そのファイルを設定フォルダに置き（中身の違う同じ名前のファイルは `NAME.rs.old` に移す）、起動時と同じ `build` でビルドする。ファイルごとのクレートの `Cargo.lock` は最初にビルドした時点の gallery を指したままになるので、`build` はビルドし直す前に `cargo update -p yozakura-gallery` を 1 回だけ試す（`CARGO_NET_RETRY=0`）。ネットワークがなければすぐに失敗し、手元の gallery のままビルドする。実際に gallery を取ってくる確認は、無視指定のテスト `fetches_the_gallery` に置いた。
+
 ## 現在の制約
 
 - 初回起動ではリンクと検索フィルタを作るため、ファイルを一度読む。短いメモ 10,000 件の起動計測は初回計測より約 6 ms 増えた。

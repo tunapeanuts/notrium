@@ -94,10 +94,21 @@ fn load_from(folder: &Path, cache: &Path) -> (Vec<Theme>, Vec<String>) {
     )
 }
 
+/// Lists the themes in yozakura-gallery, or puts the ones `names` names in
+/// the `themes` folder and builds them: `notrium --add-theme [NAME...]`.
+pub fn add(names: &[String]) -> Result<(), String> {
+    plugin::gallery::add(&RECIPE, names, built_in)
+}
+
+/// Whether notrium comes with a theme of this name.
+fn built_in(name: &str) -> bool {
+    name == "stone" || ThemeId::ALL.iter().any(|theme| theme.name() == name)
+}
+
 /// What a theme is called: its file's name, without `.rs`.
 fn theme_name(path: &Path) -> Result<String, String> {
     let name = plugin::name(&RECIPE, path)?;
-    if name == "stone" || ThemeId::ALL.iter().any(|theme| theme.name() == name) {
+    if built_in(&name) {
         return Err(format!(
             "{name} is the name of a theme notrium comes with; rename the file"
         ));

@@ -25,7 +25,7 @@ use std::{env, io, path::PathBuf, process::ExitCode};
 use theme::ThemeId;
 use vault::Vault;
 
-const USAGE: &str = "Usage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura|kiyomizu|YOUR_THEME] [--ui european|japanese|YOUR_UI|theme]\n       notrium --import SOURCE_VAULT NEW_DESTINATION";
+const USAGE: &str = "Usage: notrium [VAULT_DIR] [--no-motion] [--theme mont-saint-michel|edinburgh|venice|dubrovnik|midnight-tokyo|mount-fuji|yozakura|kiyomizu|YOUR_THEME] [--ui european|japanese|YOUR_UI|theme]\n       notrium --import SOURCE_VAULT NEW_DESTINATION\n       notrium --add-theme [NAME...]\n       notrium --add-ui [NAME...]";
 
 fn main() -> ExitCode {
     match run() {
@@ -51,6 +51,19 @@ fn seconds_since_midnight() -> f64 {
 
 fn run() -> io::Result<()> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
+    let first = arguments.first().and_then(|arg| arg.to_str());
+    if let Some(option @ ("--add-theme" | "--add-ui")) = first {
+        let names: Vec<String> = arguments[1..]
+            .iter()
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        let added = if option == "--add-theme" {
+            theme::plugin::add(&names)
+        } else {
+            graph_ui::plugin::add(&names)
+        };
+        return added.map_err(io::Error::other);
+    }
     if arguments.first().is_some_and(|arg| arg == "--import") {
         if arguments.len() != 3 {
             return Err(io::Error::new(
@@ -78,7 +91,7 @@ fn run() -> io::Result<()> {
     while let Some(arg) = args.next() {
         if arg == "--help" || arg == "-h" {
             println!(
-                "notrium {}\n\n{USAGE}\n\nOpen a local folder of Markdown notes; it is created if missing. Set default_vault in config.toml to omit VAULT_DIR. A theme of your own is a .rs file in the themes folder beside config.toml, and a ui of your own one in the ui folder. Import copies an Obsidian vault into a new directory while preserving its files. Ctrl+T switches themes, and u on the Graph switches the ui its town is drawn in.",
+                "notrium {}\n\n{USAGE}\n\nOpen a local folder of Markdown notes; it is created if missing. Set default_vault in config.toml to omit VAULT_DIR. A theme of your own is a .rs file in the themes folder beside config.toml, and a ui of your own one in the ui folder. Import copies an Obsidian vault into a new directory while preserving its files. --add-theme lists the themes in yozakura-gallery, and with a NAME puts that theme in the themes folder and builds it; --add-ui does the same with uis. Ctrl+T switches themes, and u on the Graph switches the ui its town is drawn in.",
                 env!("CARGO_PKG_VERSION")
             );
             return Ok(());
