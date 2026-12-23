@@ -1851,8 +1851,9 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "yozakura-gallery"
 version = "0.1.0"
-source = "git+https://github.com/tunapeanuts/yozakura-gallery#3127db5931eb96adc2d1019050e18b018aabef7c"
+source = "git+https://github.com/tunapeanuts/yozakura-gallery#dfa02538d469ac182661f2801a754e0213affd6a"
 dependencies = [
+ "proc-macro2",
  "ratatui",
 ]
 
