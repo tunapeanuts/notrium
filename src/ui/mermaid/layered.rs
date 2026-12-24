@@ -733,7 +733,7 @@ fn desired(items: &[Item], segs: &[Seg], i: usize, look: Look) -> Option<f64> {
             count += 1.0;
         }
     }
-    (count > 0.0).then(|| sum / count)
+    (count > 0.0).then_some(sum / count)
 }
 
 /// Places as near `targets` as they can be, in order, at least `seps`
